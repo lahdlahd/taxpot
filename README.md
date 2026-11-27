@@ -49,7 +49,7 @@ Filled in as each item is proven on mainnet.
 | ERC-8004 identity | All | _pending: agentId + registration tx_ |
 | Attribution tag on every counted transaction | All | Tag `celo_64f0d24acbf8`, added by `withAttribution` in `src/lib/chain.ts`; both day-0 transactions decode to it |
 | x402 PayTo address registered on Loops House | All | _pending_ |
-| Agent registered with Self Agent ID on mainnet (`GET https://agent-api.self.xyz/api/agent/info/42220/<agentId>`) | Self | _pending: agentId_ |
+| Agent registered with Self Agent ID on mainnet | Self | agentId **230**: [agent-api.self.xyz/api/agent/info/42220/230](https://agent-api.self.xyz/api/agent/info/42220/230) shows `isVerified: true`, passport strength, proof fresh until 2027-11-27; owned by the agent wallet |
 | At least one x402 payment through Celo's facilitator | Self | _pending: hash_ |
 | Identity changes what the service does (`SelfAgentVerifier` check before serving or limiting) | Self | _pending: file and line_ |
 | Demo: verified agent served, unverified turned away, two agents from one person share one tax band | Self | _pending: video timestamp_ |
