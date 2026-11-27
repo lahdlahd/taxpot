@@ -17,6 +17,6 @@ console.log(`Wallet  ${address}  (block ${block})`);
 console.log(`CELO    ${formatEther(celo)}`);
 console.log(`USD₮    ${fmt("USDT", usdt)}`);
 console.log(`cNGN    ${fmt("cNGN", cngn)}`);
-// A simple ERC-20 approve is roughly 60k gas; show the rough cost in USD₮.
-const approxApproveCost = (gasPrice * 60_000n) / 10n ** 12n; // 18-dec gas price -> 6-dec USD₮
+// Measured on mainnet 27 Nov: an approve paying gas in USD₮ used ~132k gas (fee-currency overhead included).
+const approxApproveCost = (gasPrice * 132_000n) / 10n ** 12n; // 18-dec gas price -> 6-dec USD₮
 console.log(`USD₮ gas price ${formatUnits(gasPrice, 18)} per gas (approve ≈ ${formatUnits(approxApproveCost, 6)} USD₮)`);

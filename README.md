@@ -10,7 +10,7 @@ TaxPot is an agent on Celo for Nigerian freelancers paid in USD₮. Each payment
 
 Built for Celo's *Agents Open for Business* hackathon (Loops House), targeting the **Stablecoin Corridors (Textile FX)** and **Self Agent ID** tracks.
 
-> Status: **day 0 (go/no-go checks)**. The product isn't built yet. This repo currently holds the scripts that prove the risky parts work on mainnet.
+> Status: **day 0 passed (27 Nov 2026).** A real tagged USD₮ → cNGN conversion ran on mainnet from the agent wallet, with every gas fee paid in USD₮ (no CELO). The product itself isn't built yet.
 
 TaxPot gives estimates, not tax advice. In this version, funds pass through an agent-controlled deposit address for a few seconds while they are split.
 
@@ -44,10 +44,10 @@ Filled in as each item is proven on mainnet.
 
 | Requirement | Track | Evidence |
 | --- | --- | --- |
-| Tagged Textile FX conversion on mainnet, in a listed corridor (USD₮→cNGN), used in the product flow | Corridors | _pending: day-0 swap hash_ |
+| Tagged Textile FX conversion on mainnet, in a listed corridor (USD₮→cNGN), used in the product flow | Corridors | Day-0 test (not product flow yet): approval [0xe067…3a99](https://celoscan.io/tx/0xe067005a4e40eb9bab3d0633afb8597a7d4070dba13d22316d94a3658d773a99), swap [0x271d…bcf6](https://celoscan.io/tx/0x271d712b8793d3b35bb51917d07ada56f1cec202003baa9e633707a08229bcf6): 2 USD₮ → 2,877.13616 cNGN, Textile status `filled`, tag `celo_64f0d24acbf8`, gas paid in USD₮ (CIP-64) |
 | Local-stablecoin payment reaches a recipient outside the team | Corridors | _pending_ |
 | ERC-8004 identity | All | _pending: agentId + registration tx_ |
-| Attribution tag on every counted transaction | All | _pending: tag + decoded examples_ |
+| Attribution tag on every counted transaction | All | Tag `celo_64f0d24acbf8`, added by `withAttribution` in `src/lib/chain.ts`; both day-0 transactions decode to it |
 | x402 PayTo address registered on Loops House | All | _pending_ |
 | Agent registered with Self Agent ID on mainnet (`GET https://agent-api.self.xyz/api/agent/info/42220/<agentId>`) | Self | _pending: agentId_ |
 | At least one x402 payment through Celo's facilitator | Self | _pending: hash_ |
@@ -56,6 +56,9 @@ Filled in as each item is proven on mainnet.
 | Public X post tagging @selfxyz and @Celo, with demo clip and repo | Self | _pending: link_ |
 
 ## Addresses used (Celo mainnet, chain 42220)
+
+TaxPot agent wallet (Loops House entry, ERC-8004 owner, x402 PayTo): `0x4279AbE1374780b0725D2c3fA0540ED5e66b68F7`
+
 
 Copied from Textile's [address book](https://docs.textilecredit.com/protocol/address-book) and Celo's [fee-currency list](https://docs.celo.org/build/tools/contracts/fee-currencies.md):
 
