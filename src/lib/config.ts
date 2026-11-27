@@ -19,6 +19,29 @@ export const USDT_FEE_CURRENCY = "0x0E2A3e05bc9A16F5292A6170456A710cb89C6f72" as
 /** Textile settlement contract that pulls the sell token during a swap. */
 export const TEXTILE_REACTOR = "0xa9AA0a64769cBed4d3B1Ceb4Df01CdE915C235b3" as Address;
 
+/** ERC-8004 Identity Registry on Celo mainnet (https://docs.celo.org/build-on-celo/build-with-ai/8004). */
+export const IDENTITY_REGISTRY = "0x8004A169FB4a3325136EB29fA0ceB6D2e539a432" as Address;
+
+/** Public URL of TaxPot's ERC-8004 registration file (served from the public repo). */
+export const AGENT_CARD_URL =
+  process.env.AGENT_CARD_URL ?? "https://raw.githubusercontent.com/lahdlahd/taxpot/main/public/agent.json";
+
+function requireKey(name: string, hint: string): Hex {
+  const key = (process.env[name] ?? "").trim();
+  if (!/^0x[0-9a-fA-F]{64}$/.test(key)) throw new Error(`${name} is missing. Run \`${hint}\` first.`);
+  return key as Hex;
+}
+
+/** The agent wallet: Loops House entry, ERC-8004 owner, Textile taker, payer of both payouts. */
+export const agentPrivateKey = () => requireKey("AGENT_PRIVATE_KEY", "npm run agent:wallet");
+
+/** BIP-39 phrase from which every pot's deposit address is derived. */
+export function depositMnemonic(): string {
+  const m = (process.env.DEPOSIT_MNEMONIC ?? "").trim();
+  if (m.split(/\s+/).length < 12) throw new Error("DEPOSIT_MNEMONIC is missing. Run `npm run agent:seed` first.");
+  return m;
+}
+
 export const TEXTILE_API = process.env.TEXTILE_API ?? "https://api.textilecredit.com/v2";
 
 export const RPC_URL = process.env.RPC_URL ?? "https://forno.celo.org";

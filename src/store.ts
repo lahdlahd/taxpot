@@ -1,0 +1,112 @@
+/**
+ * TaxPot's state, kept in one JSON file (data/taxpot.json) with atomic writes.
+ * Amounts are stored as decimal strings of atomic units (USD₮ and cNGN both have 6 decimals).
+ */
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+import type { Address, Hex } from "viem";
+
+export type SweepStatus = "detected" | "sweeping" | "swept" | "forwarding" | "done" | "failed";
+export type ConversionStatus = "converting" | "converted" | "paying" | "done" | "no_quote" | "failed";
+
+export interface Pot {
+  id: string;
+  label: string;
+  projectedIncomeNgn: number;
+  mainWallet: Address;
+  taxWallet: Address;
+  depositIndex: number;
+  depositAddress: Address;
+  /** Self Agent ID human nullifier; pots with the same key share one tax year (M3). */
+  personKey: string | null;
+  /** Tax share waiting to be converted (below the $1.20 threshold or after a no-quote). */
+  pendingTaxUsdt: string;
+  totals: { sweptUsdt: string; forwardedUsdt: string; taxUsdt: string; cngnSaved: string };
+  createdAt: string;
+}
+
+export interface Sweep {
+  id: string;
+  potId: string;
+  status: SweepStatus;
+  /** USD₮ moved from the deposit address to the agent wallet. This is the base the split uses. */
+  sweptUsdt: string;
+  taxUsdt: string;
+  forwardUsdt: string;
+  sweepNonce?: number;
+  sweepTx?: Hex | "resumed";
+  forwardNonce?: number;
+  forwardTx?: Hex | "resumed";
+  error?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Conversion {
+  id: string;
+  potId: string;
+  status: ConversionStatus;
+  sellUsdt: string;
+  rfqId?: string;
+  claimToken?: string;
+  approveTx?: Hex;
+  swapTx?: Hex;
+  cngnOut?: string;
+  ngnPerUsd?: number;
+  payNonce?: number;
+  payTx?: Hex | "resumed";
+  retryAt?: string;
+  reason?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Incoming {
+  potId: string;
+  txHash: Hex;
+  from: Address;
+  amountUsdt: string;
+  blockNumber: string;
+}
+
+export interface State {
+  version: 1;
+  nextDepositIndex: number;
+  pots: Pot[];
+  sweeps: Sweep[];
+  conversions: Conversion[];
+  incoming: Incoming[];
+  logCursor: string | null;
+}
+
+export function emptyState(): State {
+  return { version: 1, nextDepositIndex: 0, pots: [], sweeps: [], conversions: [], incoming: [], logCursor: null };
+}
+
+export class Store {
+  state: State;
+  constructor(private readonly path: string | null = "data/taxpot.json") {
+    this.state = path && existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")) as State) : emptyState();
+  }
+
+  /** Persist now. Called after every state change that money depends on. */
+  save(): void {
+    if (!this.path) return;
+    mkdirSync(dirname(this.path), { recursive: true });
+    const tmp = `${this.path}.tmp`;
+    writeFileSync(tmp, JSON.stringify(this.state, null, 2));
+    renameSync(tmp, this.path);
+  }
+
+  pot(id: string): Pot {
+    const p = this.state.pots.find((x) => x.id === id);
+    if (!p) throw new Error(`Unknown pot ${id}`);
+    return p;
+  }
+
+  newId(prefix: string): string {
+    return `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  }
+}
+
+export const add = (a: string, b: bigint | string) => (BigInt(a) + BigInt(b)).toString();

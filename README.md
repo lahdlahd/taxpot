@@ -38,6 +38,26 @@ npm run day0:verify-tag -- 0xHASH   # decode the attribution on any transaction
 - The swap carries our attribution tag.
 - No CELO was used for gas.
 
+## Running TaxPot (M1)
+
+Every pot has its own deposit address. When USD₮ arrives there, the agent:
+
+1. moves it to the agent wallet, paying gas in USD₮ from the deposit and keeping 0.02 USD₮ there for gas;
+2. sends the user's share onward in USD₮ to their main wallet;
+3. once the pot's pending tax reaches $1.20, converts it to cNGN on Textile FX and pays it into their tax-pot wallet.
+
+Every step is tagged with `celo_64f0d24acbf8` and pays gas in USD₮. Each step saves the sender's nonce first, so a restart resumes without ever paying twice. Gas for steps 2 and 3 (about 0.01 USD₮ per payment) comes from the agent's own float.
+
+```bash
+npm run agent:seed                     # once: deposit seed phrase into .env (back it up offline)
+npm run erc8004:register               # once: TaxPot's ERC-8004 identity, from the agent wallet
+npm run pot:create -- --label "Amaka" --income 5000000 --main 0xMAIN --tax 0xTAXPOT
+npm run agent                          # leave running; Ctrl+C stops safely
+npm run pot:list                       # totals, pending tax and every transaction link
+```
+
+State lives in `data/taxpot.json` (gitignored). The engine is tested against a fake chain in `src/engine/engine.test.ts`, which covers normal flow, carry-over, no quote, and crashes after each broadcast.
+
 ## Requirements → evidence
 
 Filled in as each item is proven on mainnet.

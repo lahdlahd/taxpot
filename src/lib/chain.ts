@@ -49,17 +49,28 @@ export async function usdtGasPrice(): Promise<bigint> {
   return hexToBigInt(raw as Hex);
 }
 
-/** Sends a transaction that pays its gas in USD₮ and waits for it. Throws if it reverts. */
+/** Number of MINED transactions from an address (the next nonce once nothing is pending). */
+export async function minedNonce(address: Address): Promise<number> {
+  return publicClient.getTransactionCount({ address, blockTag: "latest" });
+}
+
+/**
+ * Sends a transaction that pays its gas in USD₮ and waits for it. Throws if it reverts.
+ * Pass `nonce` to pin it (used by the engine so a retry can only replace, never duplicate).
+ */
 export async function sendPayingGasInUsdt(
   wallet: TaggedWallet,
-  tx: { to: Address; data: Hex; value?: bigint },
+  tx: { to: Address; data: Hex; value?: bigint; nonce?: number },
+  onBroadcast?: (hash: Hex) => void,
 ): Promise<{ hash: Hex; blockNumber: bigint }> {
   const hash = await wallet.sendTransaction({
     to: tx.to,
     data: tx.data,
     value: tx.value ?? 0n,
     feeCurrency: USDT_FEE_CURRENCY,
+    ...(tx.nonce === undefined ? {} : { nonce: tx.nonce }),
   });
+  onBroadcast?.(hash);
   const receipt = await publicClient.waitForTransactionReceipt({ hash });
   if (receipt.status !== "success") {
     throw new Error(`Transaction reverted: https://celoscan.io/tx/${hash}`);

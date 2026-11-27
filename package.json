@@ -16,7 +16,12 @@
     "day0:preview": "tsx scripts/day0/preview.ts",
     "day0:swap": "tsx scripts/day0/swap.ts",
     "day0:verify-tag": "tsx scripts/day0/verify-tag.ts",
-    "agent:wallet": "tsx scripts/agent-wallet.ts"
+    "agent:wallet": "tsx scripts/agent-wallet.ts",
+    "agent": "tsx src/agent.ts",
+    "agent:seed": "tsx scripts/agent-seed.ts",
+    "pot:create": "tsx scripts/pot-create.ts",
+    "pot:list": "tsx scripts/pot-list.ts",
+    "erc8004:register": "tsx scripts/erc8004-register.ts"
   },
   "dependencies": {
     "@celo/attribution-tags": "^0.7.0",
