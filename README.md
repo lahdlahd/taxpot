@@ -10,7 +10,14 @@ TaxPot is an agent on Celo for Nigerian freelancers paid in USD₮. Each payment
 
 Built for Celo's *Agents Open for Business* hackathon (Loops House), targeting the **Stablecoin Corridors (Textile FX)** and **Self Agent ID** tracks.
 
-> Status: **day 0 passed (27 Nov 2026).** A real tagged USD₮ → cNGN conversion ran on mainnet from the agent wallet, with every gas fee paid in USD₮ (no CELO). The product itself isn't built yet.
+> Status: **M1 passed (27 Nov 2026).** The first full payment loop ran on Celo mainnet. 10.20 USD₮ was sent to a pot's deposit address. TaxPot moved it to the agent wallet, forwarded 8.775160 USD₮ to the main wallet, converted the 1.404840 USD₮ tax share on Textile FX, and paid **2,024.316705 cNGN** into the separate tax-pot wallet (≈ ₦1,440.96 per $). That's 13.8% at ₦5m projected income. Every transaction is tagged and paid its gas in USD₮; total gas was ≈ 0.0097 USD₮. This was a team test, not counted as traction.
+
+| Step | Transaction |
+| --- | --- |
+| Deposit → agent wallet | [0x8f5f…c302](https://celoscan.io/tx/0x8f5f80fde585b0f8506c4be090c96c48ba9b7c84aae4f553b25999a087fdc302) |
+| Forward 8.775160 USD₮ → main wallet | [0x66f2…ec7f](https://celoscan.io/tx/0x66f2e5a01642326766f3bda8688fa67b7098ff34a79ac5d130c2894946d3ec7f) |
+| Textile swap 1.404840 USD₮ → 2,024.316705 cNGN | [0x8b30…856a](https://celoscan.io/tx/0x8b309f85d003d12a1a133df5cef96ba11c3866f2efe9533d1649411ab7b0856a) |
+| Pay 2,024.316705 cNGN → tax-pot wallet | [0x4afe…4ad1](https://celoscan.io/tx/0x4afe58854258ea5ea0dd3976bef0c8850c7f8ee0666d96063b6f99bed7604ad1) |
 
 TaxPot gives estimates, not tax advice. In this version, funds pass through an agent-controlled deposit address for a few seconds while they are split.
 
@@ -64,8 +71,8 @@ Filled in as each item is proven on mainnet.
 
 | Requirement | Track | Evidence |
 | --- | --- | --- |
-| Tagged Textile FX conversion on mainnet, in a listed corridor (USD₮→cNGN), used in the product flow | Corridors | Day-0 test (not product flow yet): approval [0xe067…3a99](https://celoscan.io/tx/0xe067005a4e40eb9bab3d0633afb8597a7d4070dba13d22316d94a3658d773a99), swap [0x271d…bcf6](https://celoscan.io/tx/0x271d712b8793d3b35bb51917d07ada56f1cec202003baa9e633707a08229bcf6): 2 USD₮ → 2,877.13616 cNGN, Textile status `filled`, tag `celo_64f0d24acbf8`, gas paid in USD₮ (CIP-64) |
-| Local-stablecoin payment reaches a recipient outside the team | Corridors | _pending_ |
+| Tagged Textile FX conversion on mainnet, in a listed corridor (USD₮→cNGN), used in the product flow | Corridors | **In the product flow:** pot payment swap [0x8b30…856a](https://celoscan.io/tx/0x8b309f85d003d12a1a133df5cef96ba11c3866f2efe9533d1649411ab7b0856a), then cNGN paid to the tax pot [0x4afe…4ad1](https://celoscan.io/tx/0x4afe58854258ea5ea0dd3976bef0c8850c7f8ee0666d96063b6f99bed7604ad1). Earlier day-0 test: approval [0xe067…3a99](https://celoscan.io/tx/0xe067005a4e40eb9bab3d0633afb8597a7d4070dba13d22316d94a3658d773a99), swap [0x271d…bcf6](https://celoscan.io/tx/0x271d712b8793d3b35bb51917d07ada56f1cec202003baa9e633707a08229bcf6): 2 USD₮ → 2,877.13616 cNGN, Textile status `filled`, tag `celo_64f0d24acbf8`, gas paid in USD₮ (CIP-64) |
+| Local-stablecoin payment reaches a recipient outside the team | Corridors | Mechanism proven (cNGN to a tax-pot wallet, above); _pending: first tester outside the team_ |
 | ERC-8004 identity | All | Agent **#10160** on the Identity Registry `0x8004…a432`, owned by the agent wallet; registration [0x54f6…a1f9](https://celoscan.io/tx/0x54f6be41888041abdedc3f7cc4337c5bac76dee2549e7f93b654b0e7f2a7a1f9) (tagged, gas in USD₮); card [`public/agent.json`](public/agent.json) lists it under `registrations` |
 | Attribution tag on every counted transaction | All | Tag `celo_64f0d24acbf8`, added by `withAttribution` in `src/lib/chain.ts`; both day-0 transactions decode to it |
 | x402 PayTo address registered on Loops House | All | _pending_ |
