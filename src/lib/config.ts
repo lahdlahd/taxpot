@@ -34,10 +34,17 @@ export function attributionTag(): string {
   return tag;
 }
 
+/**
+ * Key used by the day-0 scripts. DAY0_WALLET=agent (default) uses the agent wallet, because
+ * Loops House ties the score to ONE agent wallet; DAY0_WALLET=test uses a throwaway test wallet.
+ */
 export function testPrivateKey(): Hex {
-  const key = (process.env.TEST_PRIVATE_KEY ?? "").trim();
+  const which = (process.env.DAY0_WALLET ?? "agent").trim().toLowerCase();
+  const name = which === "test" ? "TEST_PRIVATE_KEY" : "AGENT_PRIVATE_KEY";
+  const key = (process.env[name] ?? "").trim();
   if (!/^0x[0-9a-fA-F]{64}$/.test(key)) {
-    throw new Error("TEST_PRIVATE_KEY is missing. Run `npm run day0:wallet` first.");
+    const hint = name === "AGENT_PRIVATE_KEY" ? "npm run agent:wallet" : "npm run day0:wallet";
+    throw new Error(`${name} is missing. Run \`${hint}\` first (or set DAY0_WALLET).`);
   }
   return key as Hex;
 }

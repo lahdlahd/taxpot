@@ -16,15 +16,17 @@ TaxPot gives estimates, not tax advice. In this version, funds pass through an a
 
 ## Day 0: go/no-go
 
-You need Node 20+ and about 2.30 USD₮ on Celo in a **fresh** wallet that holds **no CELO**.
+You need Node 20+ and about 2.30 USD₮ on Celo in the **agent wallet**, with **no CELO** (that proves gas can be paid in USD₮). Loops House ties the score to one agent wallet, so day 0 tests exactly that wallet. Set `DAY0_WALLET=test` to use a throwaway wallet instead.
+
+**Set up the Loops House team first.** Joining a team changes the attribution tag, and transactions sent with the old tag are never credited.
 
 ```bash
 npm install
-npm run day0:wallet      # creates a fresh test wallet; key goes to .env only; prints the address
+npm run agent:wallet     # creates the agent wallet; key goes to .env only; prints the address
 npm run day0:preview     # read-only Textile price for 2 USD₮ -> cNGN (no key needed)
-#  -> fund the printed address with ~2.30 USD₮ on Celo (no CELO)
+#  -> fund the agent wallet with ~2.30 USD₮ on Celo (no CELO)
 npm run day0:check       # balances + USD₮ gas price
-#  -> put your Loops House tag in .env (ATTRIBUTION_TAG=celo_...), then set CONFIRM_MAINNET=yes
+#  -> put the TEAM tag in .env (ATTRIBUTION_TAG=celo_...), then set CONFIRM_MAINNET=yes
 npm run day0:swap        # real tagged swap, gas paid in USD₮; writes ./evidence/*.json
 npm run day0:verify-tag -- 0xHASH   # decode the attribution on any transaction
 ```
