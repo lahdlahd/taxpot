@@ -18,5 +18,6 @@ if (res.status !== "preview") {
   console.log(`\nNO QUOTE (${res.reason ?? "no reason given"}). Note the time and try again later.`);
   process.exitCode = 2;
 } else {
-  console.log("\nPASS: Textile quoted this corridor.");
+  const buy = Number(res.buyAmount) / 10 ** TOKENS.cNGN.decimals;
+  console.log(`\nPASS: ${amount} USD₮ -> ${buy.toLocaleString("en-NG")} cNGN (≈ ₦${(buy / Number(amount)).toFixed(2)} per $).`);
 }

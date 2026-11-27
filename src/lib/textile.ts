@@ -51,7 +51,15 @@ async function post<T>(path: string, body: unknown, headers: Record<string, stri
   });
   const text = await res.text();
   if (!res.ok) throw new Error(`Textile ${path} -> HTTP ${res.status}: ${text}`);
-  return JSON.parse(text) as T;
+  return unwrap<T>(JSON.parse(text));
+}
+
+/** Textile wraps responses as { data: {...} } (seen live on 27 Nov 2026); accept both shapes. */
+function unwrap<T>(json: unknown): T {
+  if (json && typeof json === "object" && "data" in json && (json as { data: unknown }).data && typeof (json as { data: unknown }).data === "object") {
+    return (json as { data: T }).data;
+  }
+  return json as T;
 }
 
 export function preview(body: RfqBody) {
@@ -95,7 +103,7 @@ export async function status(rfqId: string, claimToken: string): Promise<Record<
   const res = await fetch(`${TEXTILE_API}/rfq/${rfqId}`, { headers: { "X-Rfq-Claim": claimToken } });
   const text = await res.text();
   if (!res.ok) throw new Error(`Textile status -> HTTP ${res.status}: ${text}`);
-  return JSON.parse(text) as Record<string, unknown>;
+  return unwrap<Record<string, unknown>>(JSON.parse(text));
 }
 
 /** expiresAt may arrive as ms, seconds or an ISO string; normalise to ms. */
