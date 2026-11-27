@@ -66,7 +66,7 @@ Filled in as each item is proven on mainnet.
 | --- | --- | --- |
 | Tagged Textile FX conversion on mainnet, in a listed corridor (USD₮→cNGN), used in the product flow | Corridors | Day-0 test (not product flow yet): approval [0xe067…3a99](https://celoscan.io/tx/0xe067005a4e40eb9bab3d0633afb8597a7d4070dba13d22316d94a3658d773a99), swap [0x271d…bcf6](https://celoscan.io/tx/0x271d712b8793d3b35bb51917d07ada56f1cec202003baa9e633707a08229bcf6): 2 USD₮ → 2,877.13616 cNGN, Textile status `filled`, tag `celo_64f0d24acbf8`, gas paid in USD₮ (CIP-64) |
 | Local-stablecoin payment reaches a recipient outside the team | Corridors | _pending_ |
-| ERC-8004 identity | All | _pending: agentId + registration tx_ |
+| ERC-8004 identity | All | Agent **#10160** on the Identity Registry `0x8004…a432`, owned by the agent wallet; registration [0x54f6…a1f9](https://celoscan.io/tx/0x54f6be41888041abdedc3f7cc4337c5bac76dee2549e7f93b654b0e7f2a7a1f9) (tagged, gas in USD₮); card [`public/agent.json`](public/agent.json) lists it under `registrations` |
 | Attribution tag on every counted transaction | All | Tag `celo_64f0d24acbf8`, added by `withAttribution` in `src/lib/chain.ts`; both day-0 transactions decode to it |
 | x402 PayTo address registered on Loops House | All | _pending_ |
 | Agent registered with Self Agent ID on mainnet | Self | agentId **230**: [agent-api.self.xyz/api/agent/info/42220/230](https://agent-api.self.xyz/api/agent/info/42220/230) shows `isVerified: true`, passport strength, proof fresh until 2027-11-27; owned by the agent wallet |

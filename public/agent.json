@@ -3,10 +3,18 @@
   "name": "TaxPot",
   "description": "Saves a Nigerian freelancer's estimated income tax automatically, in naira (cNGN), the moment they're paid in USD₮ on Celo. Each payment is split: the tax share is converted on Textile FX and sent to the person's own tax-pot wallet; the rest is forwarded in USD₮. Estimates under the Nigeria Tax Act 2025, not tax advice.",
   "services": [
-    { "name": "web", "endpoint": "https://github.com/lahdlahd/taxpot" }
+    {
+      "name": "web",
+      "endpoint": "https://github.com/lahdlahd/taxpot"
+    }
   ],
   "x402Support": false,
   "active": true,
   "supportedTrust": [],
-  "registrations": []
+  "registrations": [
+    {
+      "agentId": 10160,
+      "agentRegistry": "eip155:42220:0x8004A169FB4a3325136EB29fA0ceB6D2e539a432"
+    }
+  ]
 }
