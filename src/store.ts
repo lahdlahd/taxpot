@@ -3,7 +3,7 @@
  * Amounts are stored as decimal strings of atomic units (USD₮ and cNGN both have 6 decimals).
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import type { Address, Hex } from "viem";
 
 export type SweepStatus = "detected" | "sweeping" | "swept" | "forwarding" | "done" | "failed";
@@ -83,10 +83,18 @@ export function emptyState(): State {
   return { version: 1, nextDepositIndex: 0, pots: [], sweeps: [], conversions: [], incoming: [], logCursor: null };
 }
 
+/** Where the state file lives: $DATA_DIR/taxpot.json (a mounted volume when hosted), else ./data. */
+export function defaultStatePath(): string {
+  return join(process.env.DATA_DIR?.trim() || "data", "taxpot.json");
+}
+
 export class Store {
   state: State;
-  constructor(private readonly path: string | null = "data/taxpot.json") {
+  constructor(private readonly path: string | null = defaultStatePath()) {
     this.state = path && existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")) as State) : emptyState();
+    // A fresh host must not hand out deposit addresses already used elsewhere (e.g. pots made on a laptop).
+    const floor = Number(process.env.DEPOSIT_INDEX_START ?? 0);
+    if (Number.isInteger(floor) && floor > this.state.nextDepositIndex) this.state.nextDepositIndex = floor;
   }
 
   /** Persist now. Called after every state change that money depends on. */

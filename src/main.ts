@@ -1,0 +1,79 @@
+/**
+ * TaxPot: one process runs the split agent and the web pages, sharing one state file.
+ * Local: npm run agent   Hosted: npm start   (same thing; Ctrl+C or SIGTERM stops after the current step)
+ */
+import { formatUnits } from "viem";
+import { Engine } from "./engine/engine.js";
+import { deriveDeposit, MainnetOps } from "./engine/mainnetOps.js";
+import { publicClient, tokenBalance } from "./lib/chain.js";
+import { agentPrivateKey, attributionTag, depositMnemonic, requireMainnetConfirmation } from "./lib/config.js";
+import { defaultStatePath, Store } from "./store.js";
+import { startWeb, type AgentStatus } from "./web/server.js";
+
+const POLL_MS = Number(process.env.POLL_MS ?? 10_000);
+const PORT = Number(process.env.PORT ?? 3000);
+const FLOAT_EVERY = 6; // refresh the float reading every 6 ticks (~1 minute)
+const LOW_FLOAT = 50_000n; // 0.05 USD₮
+
+requireMainnetConfirmation();
+const mnemonic = depositMnemonic();
+const tag = attributionTag();
+const store = new Store();
+const ops = new MainnetOps(agentPrivateKey(), mnemonic, tag);
+const log = (m: string) => console.log(`${new Date().toISOString()} ${m}`);
+const engine = new Engine(store, ops, log);
+
+const status: AgentStatus = {
+  startedAt: new Date().toISOString(),
+  agentAddress: ops.agentAddress,
+  tag,
+  floatUsdt: null,
+  lastTickAt: null,
+  lastTickError: null,
+};
+
+const server = startWeb(
+  {
+    store,
+    derive: (i) => deriveDeposit(mnemonic, i).address,
+    status: () => status,
+    maxPots: Number(process.env.MAX_POTS ?? 300),
+    createsPerHour: Number(process.env.CREATES_PER_HOUR ?? 5),
+  },
+  PORT,
+);
+
+log(`TaxPot agent ${ops.agentAddress} | tag ${tag} | block ${await publicClient.getBlockNumber()}`);
+log(`State: ${defaultStatePath()} | pots: ${store.state.pots.length} | next deposit index: ${store.state.nextDepositIndex}`);
+
+let stopping = false;
+for (const sig of ["SIGINT", "SIGTERM"] as const) {
+  process.on(sig, () => {
+    if (stopping) return;
+    stopping = true;
+    log(`${sig}: stopping after the current step ...`);
+  });
+}
+
+for (let n = 0; !stopping; n++) {
+  if (n % FLOAT_EVERY === 0) {
+    try {
+      const f = await tokenBalance("USDT", ops.agentAddress);
+      status.floatUsdt = formatUnits(f, 6);
+      if (f < LOW_FLOAT) log("WARNING: agent float below 0.05 USD₮; top it up so forwards and conversions can pay gas.");
+    } catch (e) {
+      log(`float check failed: ${e}`);
+    }
+  }
+  try {
+    await engine.tick();
+    status.lastTickError = null;
+  } catch (e) {
+    status.lastTickError = String(e).slice(0, 300);
+    log(`tick error: ${e}`);
+  }
+  status.lastTickAt = new Date().toISOString();
+  for (let waited = 0; waited < POLL_MS && !stopping; waited += 500) await new Promise((r) => setTimeout(r, 500));
+}
+server.close();
+process.exit(0);

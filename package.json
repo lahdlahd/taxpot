@@ -2,7 +2,7 @@
   "name": "taxpot",
   "version": "0.0.1",
   "private": true,
-  "description": "TaxPot: saves a Nigerian freelancer's estimated income tax automatically, in naira (cNGN), the moment they're paid in USD\u20ae on Celo.",
+  "description": "TaxPot: saves a Nigerian freelancer's estimated income tax automatically, in naira (cNGN), the moment they're paid in USD₮ on Celo.",
   "type": "module",
   "license": "MIT",
   "engines": {
@@ -17,20 +17,21 @@
     "day0:swap": "tsx scripts/day0/swap.ts",
     "day0:verify-tag": "tsx scripts/day0/verify-tag.ts",
     "agent:wallet": "tsx scripts/agent-wallet.ts",
-    "agent": "tsx src/agent.ts",
+    "agent": "tsx src/main.ts",
     "agent:seed": "tsx scripts/agent-seed.ts",
     "pot:create": "tsx scripts/pot-create.ts",
     "pot:list": "tsx scripts/pot-list.ts",
-    "erc8004:register": "tsx scripts/erc8004-register.ts"
+    "erc8004:register": "tsx scripts/erc8004-register.ts",
+    "start": "tsx src/main.ts"
   },
   "dependencies": {
     "@celo/attribution-tags": "^0.7.0",
     "dotenv": "^16.4.5",
+    "tsx": "^4.19.2",
     "viem": "^2.31.0"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
-    "tsx": "^4.19.2",
     "typescript": "^5.7.2"
   }
 }

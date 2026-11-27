@@ -45,7 +45,7 @@ npm run day0:verify-tag -- 0xHASH   # decode the attribution on any transaction
 - The swap carries our attribution tag.
 - No CELO was used for gas.
 
-## Running TaxPot (M1)
+## Running TaxPot
 
 Every pot has its own deposit address. When USD₮ arrives there, the agent:
 
@@ -59,11 +59,37 @@ Every step is tagged with `celo_64f0d24acbf8` and pays gas in USD₮. Each step 
 npm run agent:seed                     # once: deposit seed phrase into .env (back it up offline)
 npm run erc8004:register               # once: TaxPot's ERC-8004 identity, from the agent wallet
 npm run pot:create -- --label "Amaka" --income 5000000 --main 0xMAIN --tax 0xTAXPOT
-npm run agent                          # leave running; Ctrl+C stops safely
+npm run agent                          # agent + web pages on http://localhost:3000; Ctrl+C stops safely
 npm run pot:list                       # totals, pending tax and every transaction link
 ```
 
-State lives in `data/taxpot.json` (gitignored). The engine is tested against a fake chain in `src/engine/engine.test.ts`, which covers normal flow, carry-over, no quote, and crashes after each broadcast.
+State lives in `data/taxpot.json` (gitignored; `$DATA_DIR/taxpot.json` when `DATA_DIR` is set). The engine is tested against a fake chain in `src/engine/engine.test.ts`, which covers normal flow, carry-over, no quote, and crashes after each broadcast.
+
+## Web pages and hosting (M2)
+
+The same process serves the web pages (`src/web/`, Node's `http` module, no JavaScript in the pages):
+
+| Route | What it does |
+| --- | --- |
+| `GET /` | Setup page: name, projected yearly income, main wallet, tax-pot wallet → deposit address |
+| `GET /pot/:id` | Public records for one pot: payments, rate, cNGN saved, 2026 tax-year progress, Celoscan proof links |
+| `POST /api/pots`, `GET /api/pots/:id` | The same as JSON, for other agents |
+| `GET /health` | Agent address, USD₮ float, last tick |
+| `GET /agent.json` | ERC-8004 registration card |
+
+Limits: 5 new pots per IP per hour and 300 pots per host (`CREATES_PER_HOUR`, `MAX_POTS`). Both pages carry the not-tax-advice and custody notices.
+
+### Deploy on Railway
+
+`railway.json` sets the start command (`npm start`), the `/health` check and restart-always.
+
+1. New project → **Deploy from GitHub repo** → `lahdlahd/taxpot`.
+2. Add a **volume** to the service, mounted at `/data`.
+3. Set these variables yourself in Railway (never commit them): `AGENT_PRIVATE_KEY`, `DEPOSIT_MNEMONIC`, `ATTRIBUTION_TAG`, `CONFIRM_MAINNET=yes`, `DATA_DIR=/data`, `DEPOSIT_INDEX_START=100`.
+4. **Settings → Networking → Generate domain.**
+5. Stop any local `npm run agent` first. Two copies of the agent must never run at once.
+
+`DEPOSIT_INDEX_START` keeps the host from reusing deposit addresses already handed out by a local run. Pots created locally stay in the local state file; the hosted agent doesn't watch them.
 
 ## Requirements → evidence
 

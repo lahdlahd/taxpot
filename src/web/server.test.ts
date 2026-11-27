@@ -1,0 +1,218 @@
+import assert from "node:assert/strict";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { after, before, beforeEach, describe, it } from "node:test";
+import { getAddress, type Address } from "viem";
+import { Store } from "../store.js";
+import { createHandler, type AgentStatus } from "./server.js";
+
+const MAIN = "0xa0ff0b3d5b4bf96ac285510775a93a7df5524b9d";
+const TAX = "0x8384d60cda57f68bd24c62717d0ff976d7e32b98";
+const fakeDeposit = (i: number) => getAddress(`0x${(0xd000 + i).toString(16).padStart(40, "0")}`) as Address;
+const status: AgentStatus = {
+  startedAt: "2026-11-27T00:00:00.000Z",
+  agentAddress: "0x4279AbE1374780b0725D2c3fA0540ED5e66b68F7",
+  tag: "celo_test",
+  floatUsdt: "0.48",
+  lastTickAt: null,
+  lastTickError: null,
+};
+
+let store: Store;
+let server: Server;
+let base: string;
+let handler: ReturnType<typeof createHandler>;
+function fresh(maxPots = 300, createsPerHour = 5) {
+  store = new Store(null);
+  handler = createHandler({ store, derive: fakeDeposit, status: () => status, maxPots, createsPerHour });
+}
+
+function form(fields: Record<string, string>, ip = "1.1.1.1") {
+  return fetch(`${base}/pots`, {
+    method: "POST",
+    redirect: "manual",
+    headers: { "Content-Type": "application/x-www-form-urlencoded", "X-Forwarded-For": ip },
+    body: new URLSearchParams(fields).toString(),
+  });
+}
+const good = { label: "Amaka", income: "5,000,000", main: MAIN, tax: TAX };
+
+before(async () => {
+  server = createServer((req, res) => handler(req, res));
+  await new Promise<void>((r) => server.listen(0, r));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+after(() => server.close());
+beforeEach(() => fresh());
+
+describe("web: setup page", () => {
+  it("serves the form with the notices", async () => {
+    const res = await fetch(base);
+    assert.equal(res.status, 200);
+    const body = await res.text();
+    assert.match(body, /<form method="post" action="\/pots">/);
+    assert.match(body, /Not tax advice/);
+    assert.match(body, /briefly holds your money/);
+    assert.match(res.headers.get("content-security-policy") ?? "", /default-src 'none'/);
+  });
+
+  it("creates a pot and redirects to its records page", async () => {
+    const res = await form(good);
+    assert.equal(res.status, 303);
+    const pot = store.state.pots[0];
+    assert.equal(res.headers.get("location"), `/pot/${pot.id}?new=1`);
+    assert.equal(pot.projectedIncomeNgn, 5_000_000);
+    assert.equal(pot.depositIndex, 0);
+    assert.equal(pot.depositAddress, fakeDeposit(0));
+    assert.equal(pot.mainWallet, getAddress(MAIN));
+    assert.equal(store.state.nextDepositIndex, 1);
+
+    const page = await (await fetch(`${base}/pot/${pot.id}?new=1`)).text();
+    assert.match(page, /Your pot is ready/);
+    assert.match(page, new RegExp(fakeDeposit(0)));
+    assert.match(page, /13\.8%/);
+  });
+
+  it("rejects bad input, keeps what was typed, and creates nothing", async () => {
+    const res = await form({ ...good, tax: MAIN, label: 'Ada "x"' });
+    assert.equal(res.status, 400);
+    const body = await res.text();
+    assert.match(body, /separate tax-pot wallet/);
+    assert.match(body, /value="Ada &quot;x&quot;"/);
+    assert.equal(store.state.pots.length, 0);
+  });
+
+  it("refuses HTML in the name", async () => {
+    const res = await form({ ...good, label: "<script>alert(1)</script>" });
+    assert.equal(res.status, 400);
+    assert.doesNotMatch(await res.text(), /<script>alert/);
+  });
+
+  it("limits pots per connection, without counting rejected attempts", async () => {
+    await form({ ...good, income: "abc" });
+    for (let i = 0; i < 5; i++) assert.equal((await form(good)).status, 303);
+    assert.equal((await form(good)).status, 429);
+    assert.equal((await form(good, "2.2.2.2")).status, 303);
+    assert.equal(store.state.pots.length, 6);
+  });
+
+  it("stops at the pot cap", async () => {
+    fresh(1);
+    assert.equal((await form(good)).status, 303);
+    assert.equal((await form(good, "3.3.3.3")).status, 429);
+  });
+
+  it("rejects oversized bodies", async () => {
+    const res = await form({ ...good, label: "x".repeat(10_000) });
+    assert.equal(res.status, 413);
+  });
+});
+
+describe("web: records", () => {
+  function seed() {
+    store.state.pots.push({
+      id: "pot_test1",
+      label: "JoelTest",
+      projectedIncomeNgn: 5_000_000,
+      mainWallet: getAddress(MAIN),
+      taxWallet: getAddress(TAX),
+      depositIndex: 0,
+      depositAddress: fakeDeposit(0),
+      personKey: null,
+      pendingTaxUsdt: "0",
+      totals: { sweptUsdt: "10180000", forwardedUsdt: "8775160", taxUsdt: "1404840", cngnSaved: "2024316705" },
+      createdAt: "2026-11-27T14:00:00.000Z",
+    });
+    store.state.sweeps.push({
+      id: "sw_1",
+      potId: "pot_test1",
+      status: "done",
+      sweptUsdt: "10180000",
+      taxUsdt: "1404840",
+      forwardUsdt: "8775160",
+      sweepTx: "0x8f5f80fde585b0f8506c4be090c96c48ba9b7c84aae4f553b25999a087fdc302",
+      forwardTx: "0x66f2e5a01642326766f3bda8688fa67b7098ff34a79ac5d130c2894946d3ec7f",
+      createdAt: "2026-11-27T14:01:00.000Z",
+      updatedAt: "2026-11-27T14:01:10.000Z",
+    });
+    store.state.conversions.push({
+      id: "cv_1",
+      potId: "pot_test1",
+      status: "done",
+      sellUsdt: "1404840",
+      rfqId: "rfq_x",
+      claimToken: "SECRET-CLAIM",
+      swapTx: "0x8b309f85d003d12a1a133df5cef96ba11c3866f2efe9533d1649411ab7b0856a",
+      cngnOut: "2024316705",
+      ngnPerUsd: 1440.96,
+      payTx: "resumed",
+      createdAt: "2026-11-27T14:01:05.000Z",
+      updatedAt: "2026-11-27T14:01:12.000Z",
+    });
+  }
+
+  it("shows totals, the year summary and Celoscan proof links", async () => {
+    seed();
+    const page = await (await fetch(`${base}/pot/pot_test1`)).text();
+    assert.match(page, /\$10\.18/);
+    assert.match(page, /2,024\.32 cNGN/);
+    assert.match(page, /Estimated tax on ₦5,000,000: <b>₦690,000<\/b>/);
+    assert.match(page, /celoscan\.io\/tx\/0x8f5f80fd/);
+    assert.match(page, /celoscan\.io\/tx\/0x8b309f85/);
+    assert.doesNotMatch(page, /tx\/resumed/);
+    assert.doesNotMatch(page, /Your pot is ready/);
+  });
+
+  it("returns JSON records without Textile claim tokens", async () => {
+    seed();
+    const res = await fetch(`${base}/api/pots/pot_test1`);
+    assert.equal(res.status, 200);
+    const text = await res.text();
+    assert.doesNotMatch(text, /SECRET-CLAIM/);
+    assert.equal(JSON.parse(text).year.projectedTaxNgn, 690_000);
+  });
+
+  it("404s unknown and malformed pot ids", async () => {
+    assert.equal((await fetch(`${base}/pot/pot_nope1`)).status, 404);
+    assert.equal((await fetch(`${base}/pot/..%2F..%2Fetc`)).status, 404);
+    assert.equal((await fetch(`${base}/api/pots/pot_nope1`)).status, 404);
+  });
+});
+
+describe("web: API and health", () => {
+  it("creates a pot over JSON", async () => {
+    const res = await fetch(`${base}/api/pots`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ label: "Bot", income: 3_830_000, main: MAIN, tax: TAX }),
+    });
+    assert.equal(res.status, 201);
+    const body = await res.json();
+    assert.equal(body.depositAddress, fakeDeposit(0));
+    assert.equal(body.records, `/pot/${body.id}`);
+  });
+
+  it("reports agent status", async () => {
+    const body = await (await fetch(`${base}/health`)).json();
+    assert.equal(body.ok, true);
+    assert.equal(body.agentAddress, status.agentAddress);
+    assert.equal(body.floatUsdt, "0.48");
+  });
+
+  it("serves the ERC-8004 card", async () => {
+    const body = await (await fetch(`${base}/agent.json`)).json();
+    assert.equal(body.registrations[0].agentId, 10160);
+  });
+});
+
+describe("store: deposit index floor", () => {
+  it("never hands out an index below DEPOSIT_INDEX_START", () => {
+    process.env.DEPOSIT_INDEX_START = "100";
+    try {
+      assert.equal(new Store(null).state.nextDepositIndex, 100);
+    } finally {
+      delete process.env.DEPOSIT_INDEX_START;
+    }
+    assert.equal(new Store(null).state.nextDepositIndex, 0);
+  });
+});

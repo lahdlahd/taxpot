@@ -1,0 +1,187 @@
+/**
+ * Server-rendered pages. No JavaScript; every value is escaped.
+ */
+import { BANDS_2026, effectiveRate } from "../tax/nigeria2026.js";
+import { MIN_SWEEP_USDT, SWEEP_GAS_RESERVE_USDT } from "../engine/engine.js";
+import type { Conversion, Sweep } from "../store.js";
+import { usd, type PotRecords } from "./records.js";
+
+export const esc = (v: unknown) =>
+  String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+
+const CELOSCAN = "https://celoscan.io";
+const naira = (n: number) => `₦${Math.round(n).toLocaleString("en-NG")}`;
+const dollars = (n: number) => `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 6 })}`;
+const cngn = (n: number) => `${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} cNGN`;
+const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
+const addrLink = (a: string) => `<a class="mono" href="${CELOSCAN}/address/${esc(a)}" rel="noopener">${esc(short(a))}</a>`;
+const txLink = (label: string, h?: string) =>
+  h && h.startsWith("0x") ? `<a href="${CELOSCAN}/tx/${esc(h)}" rel="noopener">${esc(label)}</a>` : "";
+const when = (iso: string) => new Date(iso).toISOString().slice(0, 16).replace("T", " ") + " UTC";
+const MIN_PAYMENT = usd(MIN_SWEEP_USDT + SWEEP_GAS_RESERVE_USDT);
+
+const CSS = `
+:root{--ink:#14211b;--muted:#5b6b63;--line:#dfe6e1;--bg:#f6f8f6;--card:#fff;--green:#0b7a4b;--green-soft:#e5f3ec;--warn:#8a5a00;--warn-soft:#fff6e0;--bad:#a32020}
+*{box-sizing:border-box}body{margin:0;font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--bg)}
+a{color:var(--green)}.wrap{max-width:860px;margin:0 auto;padding:24px 20px 64px}
+header{display:flex;align-items:center;justify-content:space-between;margin-bottom:28px}
+.brand{font-weight:800;font-size:20px;text-decoration:none;color:var(--ink)}.brand span{color:var(--green)}
+h1{font-size:30px;line-height:1.2;margin:0 0 10px}h2{font-size:19px;margin:0 0 14px}
+.lede{color:var(--muted);font-size:18px;margin:0 0 26px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:22px;margin-bottom:18px}
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:18px}
+.step{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;font-size:14px}.step b{display:block;font-size:15px;margin-bottom:4px}
+label{display:block;font-weight:600;margin:14px 0 4px}label small{font-weight:400;color:var(--muted)}
+input{width:100%;padding:11px 12px;border:1px solid #c9d4cd;border-radius:8px;font:inherit}input:focus{outline:2px solid var(--green);border-color:var(--green)}
+button{margin-top:18px;background:var(--green);color:#fff;border:0;border-radius:8px;padding:12px 20px;font:inherit;font-weight:700;cursor:pointer}
+.err{background:#fdeaea;color:var(--bad);border-radius:8px;padding:10px 12px;margin-bottom:6px}
+.notice{background:var(--warn-soft);color:var(--warn);border-radius:10px;padding:14px 16px;font-size:14px}.notice p{margin:4px 0}
+.ok{background:var(--green-soft);border:1px solid #bfe1cf;border-radius:12px;padding:18px;margin-bottom:18px}
+.deposit{font:600 15px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;word-break:break-all;background:#fff;border:1px dashed var(--green);border-radius:8px;padding:12px;margin:8px 0}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:14px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:18px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}.stat .k{color:var(--muted);font-size:13px}.stat .v{font-size:20px;font-weight:700}
+.bar{height:10px;background:#e8ede9;border-radius:6px;overflow:hidden;margin:10px 0 6px}.bar i{display:block;height:100%;background:var(--green)}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:9px 6px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--muted);font-weight:600}
+.pill{display:inline-block;border-radius:20px;padding:1px 9px;font-size:12px;font-weight:600;background:#eef1ef}.pill.done{background:var(--green-soft);color:var(--green)}.pill.failed{background:#fdeaea;color:var(--bad)}.pill.wait{background:var(--warn-soft);color:var(--warn)}
+.muted{color:var(--muted)}footer{margin-top:30px;color:var(--muted);font-size:13px}
+@media(max-width:700px){.steps,.stats{grid-template-columns:1fr 1fr}h1{font-size:25px}}
+`;
+
+function layout(title: string, body: string): string {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${esc(title)}</title><style>${CSS}</style></head><body><div class="wrap">
+<header><a class="brand" href="/">Tax<span>Pot</span></a><a href="https://github.com/lahdlahd/taxpot" rel="noopener">Source</a></header>
+${body}
+<footer>TaxPot runs on Celo mainnet. Payments are split by an agent; tax is converted to cNGN on Textile FX. Every transaction is public on <a href="${CELOSCAN}">Celoscan</a>.</footer>
+</div></body></html>`;
+}
+
+const NOTICES = `<div class="notice">
+<p><b>Not tax advice.</b> TaxPot estimates Nigerian personal income tax from the 2026 bands on your projected yearly income. It doesn't apply reliefs (rent, pension, NHF) and doesn't file anything. Check your position with a tax professional.</p>
+<p><b>TaxPot briefly holds your money.</b> Payments land at a deposit address the agent controls, then go out within a minute or so: the rest to your main wallet in USD₮, the tax share to your tax-pot wallet in cNGN. This is a hackathon build. Only send amounts you're comfortable testing with.</p>
+<p><b>USD₮ on Celo only.</b> Send at least ${dollars(MIN_PAYMENT)} per payment. Other tokens or networks sent to a deposit address aren't processed.</p>
+</div>`;
+
+export interface FormValues {
+  label?: string;
+  income?: string;
+  main?: string;
+  tax?: string;
+}
+
+export function homePage(values: FormValues = {}, error?: string): string {
+  const bands = BANDS_2026.map((b, i) => {
+    const from = BANDS_2026.slice(0, i).reduce((s, x) => s + x.width, 0);
+    return `${(b.rate * 100).toFixed(0)}% ${b.width === Infinity ? `above ${naira(from)}` : `on ${naira(from)}–${naira(from + b.width)}`}`;
+  }).join(" · ");
+  return layout(
+    "TaxPot: save your tax in naira, automatically",
+    `<h1>Get paid in USD₮. Your tax saves itself in naira.</h1>
+<p class="lede">Others tell you what to save; TaxPot saves it automatically, in naira, the moment you're paid.</p>
+<div class="steps">
+<div class="step"><b>1. Create a pot</b>Your projected yearly income sets your effective tax rate.</div>
+<div class="step"><b>2. Get paid to your deposit address</b>Clients or payout agents send USD₮ on Celo.</div>
+<div class="step"><b>3. It splits itself</b>The rest goes to your wallet; the tax share is converted to cNGN and parked in your tax pot.</div>
+</div>
+<div class="card"><h2>Create your TaxPot</h2>
+${error ? `<div class="err">${esc(error)}</div>` : ""}
+<form method="post" action="/pots">
+<label for="label">Name <small>(shown on your records page)</small></label>
+<input id="label" name="label" maxlength="40" required value="${esc(values.label)}" placeholder="Amaka design work">
+<label for="income">Projected yearly income in naira <small>(sets the rate; you can make a new pot if it changes)</small></label>
+<input id="income" name="income" inputmode="numeric" required value="${esc(values.income)}" placeholder="5000000">
+<label for="main">Main wallet <small>(receives the rest, in USD₮)</small></label>
+<input id="main" name="main" class="mono" required value="${esc(values.main)}" placeholder="0x…">
+<label for="tax">Tax-pot wallet <small>(receives the tax share, in cNGN; use a separate wallet)</small></label>
+<input id="tax" name="tax" class="mono" required value="${esc(values.tax)}" placeholder="0x…">
+<button type="submit">Create my pot</button>
+</form>
+<p class="muted" style="font-size:13px;margin-top:14px">2026 bands: ${esc(bands)}.</p>
+</div>
+${NOTICES}`,
+  );
+}
+
+function statusPill(status: string): string {
+  const cls = status === "done" ? "done" : status === "failed" ? "failed" : status === "no_quote" ? "wait" : "";
+  const text = { done: "done", failed: "failed", no_quote: "waiting for a quote" }[status] ?? "in progress";
+  return `<span class="pill ${cls}">${esc(text)}</span>`;
+}
+
+function paymentRow(s: Sweep): string {
+  const links = [txLink("received", s.sweepTx), txLink("to wallet", s.forwardTx)].filter(Boolean).join(" · ");
+  return `<tr><td>${esc(when(s.createdAt))}</td><td>${dollars(usd(s.sweptUsdt))}</td><td>${dollars(usd(s.forwardUsdt))}</td><td>${dollars(usd(s.taxUsdt))}</td><td>${statusPill(s.status)}</td><td>${links || '<span class="muted">—</span>'}</td></tr>`;
+}
+
+function conversionRow(c: Conversion): string {
+  const links = [txLink("swap", c.swapTx), txLink("to tax pot", c.payTx)].filter(Boolean).join(" · ");
+  const rate = c.ngnPerUsd ? `${naira(c.ngnPerUsd)}/$` : "—";
+  return `<tr><td>${esc(when(c.createdAt))}</td><td>${dollars(usd(c.sellUsdt))}</td><td>${c.cngnOut ? cngn(usd(c.cngnOut)) : "—"}</td><td>${esc(rate)}</td><td>${statusPill(c.status)}${c.status === "no_quote" ? ' <span class="muted">retries automatically</span>' : ""}</td><td>${links || '<span class="muted">—</span>'}</td></tr>`;
+}
+
+export function potPage(r: PotRecords, justCreated: boolean): string {
+  const { pot, year } = r;
+  const pct = Math.min(100, Math.round(year.progress * 100));
+  const created = justCreated
+    ? `<div class="ok"><h2>Your pot is ready</h2><p>Send <b>USD₮ on Celo</b> to this deposit address (at least ${dollars(MIN_PAYMENT)}). Give it to clients or payout agents as your payment address.</p>
+<div class="deposit">${esc(pot.depositAddress)}</div>
+<p class="muted" style="margin:0">Bookmark this page. It's the only link to your records.</p></div>`
+    : "";
+  const taxFree = r.ratePct === 0;
+  return layout(
+    `${pot.label} · TaxPot records`,
+    `${created}
+<h1>${esc(pot.label)}</h1>
+<p class="lede">Projected income ${naira(pot.projectedIncomeNgn)} a year → TaxPot saves <b>${r.ratePct.toFixed(1)}%</b> of each payment${taxFree ? " (inside the ₦800,000 tax-free band, so nothing is held back)" : ""}.</p>
+<div class="card">
+<p style="margin:0 0 6px"><b>Deposit address</b> <span class="muted">(send USD₮ on Celo)</span></p><div class="deposit">${esc(pot.depositAddress)}</div>
+<p style="margin:8px 0 0">Main wallet ${addrLink(pot.mainWallet)} · Tax-pot wallet ${addrLink(pot.taxWallet)} · Deposit ${addrLink(pot.depositAddress)}</p>
+</div>
+<div class="stats">
+<div class="stat"><div class="k">Received</div><div class="v">${dollars(year.receivedUsd)}</div></div>
+<div class="stat"><div class="k">Sent to main wallet</div><div class="v">${dollars(usd(pot.totals.forwardedUsdt))}</div></div>
+<div class="stat"><div class="k">Tax saved</div><div class="v">${cngn(year.savedNgn)}</div></div>
+<div class="stat"><div class="k">Tax waiting to convert</div><div class="v">${dollars(year.pendingUsd)}</div></div>
+</div>
+<div class="card"><h2>Your 2026 tax year</h2>
+${
+  year.projectedTaxNgn > 0
+    ? `<p style="margin:0">Estimated tax on ${naira(year.projectedIncomeNgn)}: <b>${naira(year.projectedTaxNgn)}</b>. Saved so far: <b>${naira(year.savedNgn)}</b> (${pct}%).</p><div class="bar"><i style="width:${pct}%"></i></div>`
+    : `<p style="margin:0">At this projected income no tax is due, so nothing is held back.</p>`
+}
+${
+  year.receivedNgn !== null
+    ? `<p class="muted" style="margin:8px 0 0">Received so far ≈ ${naira(year.receivedNgn)} at your latest rate of ${naira(r.ngnPerUsd!)}/$. If the year ended today, estimated tax on that would be ${naira(year.taxOnReceivedNgn!)}; you've saved ${naira(year.savedNgn)}. The first ₦800,000 is tax-free, so early in the year you'll usually be ahead.</p>`
+    : `<p class="muted" style="margin:8px 0 0">Small tax shares are held until they reach $1.20, then converted to cNGN in one go.</p>`
+}
+</div>
+<div class="card"><h2>Payments</h2>
+${
+  r.payments.length
+    ? `<table><thead><tr><th>When</th><th>Received</th><th>To main wallet</th><th>Tax share</th><th>Status</th><th>Proof</th></tr></thead><tbody>${r.payments.map(paymentRow).join("")}</tbody></table>`
+    : `<p class="muted" style="margin:0">No payments yet. Send USD₮ on Celo to the deposit address above; it shows here within about a minute.</p>`
+}
+</div>
+<div class="card"><h2>Tax converted to naira</h2>
+${
+  r.conversions.length
+    ? `<table><thead><tr><th>When</th><th>USD₮ sold</th><th>cNGN saved</th><th>Rate</th><th>Status</th><th>Proof</th></tr></thead><tbody>${r.conversions.map(conversionRow).join("")}</tbody></table>`
+    : `<p class="muted" style="margin:0">No conversions yet.</p>`
+}
+</div>
+<p class="muted" style="font-size:13px">Anyone with this link can see these records. Everything on it is already public on Celo.</p>
+${NOTICES}`,
+  );
+}
+
+export function notFoundPage(): string {
+  return layout("Not found · TaxPot", `<h1>Not found</h1><p class="lede">There's no TaxPot page here. <a href="/">Create a pot</a>.</p>`);
+}
+
+export function messagePage(title: string, msg: string): string {
+  return layout(`${title} · TaxPot`, `<h1>${esc(title)}</h1><p class="lede">${esc(msg)}</p><p><a href="/">Back</a></p>`);
+}
+
+/** Exposed for tests: the rate the setup page promises for an income. */
+export const promisedRatePct = (income: number) => effectiveRate(income) * 100;
