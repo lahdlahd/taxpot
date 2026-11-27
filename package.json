@@ -10,6 +10,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
+    "test": "tsx --test \"src/**/*.test.ts\"",
     "day0:wallet": "tsx scripts/day0/new-wallet.ts",
     "day0:check": "tsx scripts/day0/check.ts",
     "day0:preview": "tsx scripts/day0/preview.ts",
