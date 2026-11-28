@@ -10,9 +10,19 @@ TaxPot is an agent on Celo for Nigerian freelancers paid in USD₮. Each payment
 
 Built for Celo's *Agents Open for Business* hackathon (Loops House), targeting the **Stablecoin Corridors (Textile FX)** and **Self Agent ID** tracks.
 
-> Status: **M1 passed (27 Nov 2026).** The first full payment loop ran on Celo mainnet. 10.20 USD₮ was sent to a pot's deposit address. TaxPot moved it to the agent wallet, forwarded 8.775160 USD₮ to the main wallet, converted the 1.404840 USD₮ tax share on Textile FX, and paid **2,024.316705 cNGN** into the separate tax-pot wallet (≈ ₦1,440.96 per $). That's 13.8% at ₦5m projected income. Every transaction is tagged and paid its gas in USD₮; total gas was ≈ 0.0097 USD₮. This was a team test, not counted as traction.
+> Status: **M2 passed (28 Nov 2026).** TaxPot runs 24/7 at **https://taxpot-production.up.railway.app**. A pot created on the hosted setup page received 10.03 USD₮ and the hosted agent handled the whole loop with no laptop involved: 8.62862 USD₮ forwarded to the main wallet, 1.38138 USD₮ (13.8%) converted on Textile FX, and **1,992.595777 cNGN** paid into the tax-pot wallet (≈ ₦1,442.47 per $). All five transactions carry tag `celo_64f0d24acbf8` and paid gas in USD₮ (≈ 0.0092 USD₮ total). Team test, not counted as traction.
 
-| Step | Transaction |
+| Step (M2, hosted) | Transaction |
+| --- | --- |
+| Deposit → agent wallet | [0x187e…0b3a](https://celoscan.io/tx/0x187e40858a5e21466d26a7933e654717cc9f7fe4f3203bd08073f53b9b7c0b3a) |
+| Forward 8.62862 USD₮ → main wallet | [0x8e05…8077](https://celoscan.io/tx/0x8e056c1ac5542eb5112a8a9be2594897a80e6dea80cd0d7aa67371bf3fce8077) |
+| Approve USD₮ for Textile | [0x6eb1…3e52](https://celoscan.io/tx/0x6eb183bbe87eada56d6406e3921b59717a534fee4d53a1861d2720b71f993e52) |
+| Textile swap 1.38138 USD₮ → 1,992.595777 cNGN | [0x9768…c68a](https://celoscan.io/tx/0x976865404045ad19ae86ae4de69c1469053ef184759ff06e262fb99b0b89c68a) |
+| Pay 1,992.595777 cNGN → tax-pot wallet | [0x02c6…c300](https://celoscan.io/tx/0x02c6e1275fc91107335728b7074d29812cc3b15590262c592dfdc2c1f98ac300) |
+
+**M1 (27 Nov, laptop):** the first full loop. 10.20 USD₮ in; 8.775160 USD₮ forwarded; 1.404840 USD₮ → **2,024.316705 cNGN** to the tax pot.
+
+| Step (M1, laptop) | Transaction |
 | --- | --- |
 | Deposit → agent wallet | [0x8f5f…c302](https://celoscan.io/tx/0x8f5f80fde585b0f8506c4be090c96c48ba9b7c84aae4f553b25999a087fdc302) |
 | Forward 8.775160 USD₮ → main wallet | [0x66f2…ec7f](https://celoscan.io/tx/0x66f2e5a01642326766f3bda8688fa67b7098ff34a79ac5d130c2894946d3ec7f) |
