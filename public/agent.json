@@ -8,11 +8,15 @@
       "endpoint": "https://taxpot-production.up.railway.app"
     },
     {
+      "name": "x402",
+      "endpoint": "https://taxpot-production.up.railway.app/x402/save-my-tax"
+    },
+    {
       "name": "source",
       "endpoint": "https://github.com/lahdlahd/taxpot"
     }
   ],
-  "x402Support": false,
+  "x402Support": true,
   "active": true,
   "supportedTrust": [],
   "registrations": [

@@ -10,6 +10,8 @@ TaxPot is an agent on Celo for Nigerian freelancers paid in USD₮. Each payment
 
 Built for Celo's *Agents Open for Business* hackathon (Loops House), targeting the **Stablecoin Corridors (Textile FX)** and **Self Agent ID** tracks.
 
+> Status: **M3 passed (28 Nov 2026).** The paid "save my tax" service is live: Self-verified agents pay 0.01 USD₮ over x402, unverified agents are turned away unpaid, and two agents from one passport share one tax band. See *Requirements → evidence*.
+>
 > Status: **M2 passed (28 Nov 2026).** TaxPot runs 24/7 at **https://taxpot-production.up.railway.app**. A pot created on the hosted setup page received 10.03 USD₮ and the hosted agent handled the whole loop with no laptop involved: 8.62862 USD₮ forwarded to the main wallet, 1.38138 USD₮ (13.8%) converted on Textile FX, and **1,992.595777 cNGN** paid into the tax-pot wallet (≈ ₦1,442.47 per $). All five transactions carry tag `celo_64f0d24acbf8` and paid gas in USD₮ (≈ 0.0092 USD₮ total). Team test, not counted as traction.
 
 | Step (M2, hosted) | Transaction |
@@ -130,11 +132,11 @@ Filled in as each item is proven on mainnet.
 | Local-stablecoin payment reaches a recipient outside the team | Corridors | Mechanism proven (cNGN to a tax-pot wallet, above); _pending: first tester outside the team_ |
 | ERC-8004 identity | All | Agent **#10160** on the Identity Registry `0x8004…a432`, owned by the agent wallet; registration [0x54f6…a1f9](https://celoscan.io/tx/0x54f6be41888041abdedc3f7cc4337c5bac76dee2549e7f93b654b0e7f2a7a1f9) (tagged, gas in USD₮); card [`public/agent.json`](public/agent.json) lists it under `registrations` |
 | Attribution tag on every counted transaction | All | Tag `celo_64f0d24acbf8`, added by `withAttribution` in `src/lib/chain.ts`; both day-0 transactions decode to it |
-| x402 PayTo address registered on Loops House | All | _pending_ |
-| Agent registered with Self Agent ID on mainnet | Self | agentId **230**: [agent-api.self.xyz/api/agent/info/42220/230](https://agent-api.self.xyz/api/agent/info/42220/230) shows `isVerified: true`, passport strength, proof fresh until 2027-11-27; owned by the agent wallet |
-| At least one x402 payment through Celo's facilitator | Self | _pending: hash_ |
+| x402 PayTo address registered on Loops House | All | PayTo is the agent wallet `0x4279…68F7`, which is the Loops House agent wallet on file (playground shows tag seen on-chain and ERC-8004 registered); agent card sets `x402Support: true` with the endpoint |
+| Agent registered with Self Agent ID on mainnet | Self | agentId **230** (second agent from the same passport: **238**): [agent-api.self.xyz/api/agent/info/42220/230](https://agent-api.self.xyz/api/agent/info/42220/230) shows `isVerified: true`, passport strength, proof fresh until 2027-11-27; owned by the agent wallet |
+| At least one x402 payment through Celo's facilitator | Self | Two settled 0.01 USD₮ payments to the agent wallet, each paid by a Self-verified agent: agent #230 [0x6a5a…adec](https://celoscan.io/tx/0x6a5a59bff3ef4f1f6b0c324f582e530d9d0e922a340a00431e08fade32c2adec), agent #238 [0x2a12…d797](https://celoscan.io/tx/0x2a126f02bea7be02ae38e7f870da6f9072b6d954af764f3d916a148126ddd797) (submitted by the facilitator `0x0d74…fb48`) |
 | Identity changes what the service does (`SelfAgentVerifier` check before serving or limiting) | Self | The paid service checks the human proof **before** asking for payment: [`src/x402/service.ts#L85`](https://github.com/lahdlahd/taxpot/blob/main/src/x402/service.ts#L85) (`SelfAgentVerifier.verify` on the raw body; unverified → 403), verifier built in [`src/x402/live.ts#L19`](https://github.com/lahdlahd/taxpot/blob/main/src/x402/live.ts#L19) (mainnet, `sybilLimit(3)`). The human's nullifier then decides the tax rate and the limits: per-person ledger and limits in [`src/people.ts`](https://github.com/lahdlahd/taxpot/blob/main/src/people.ts), enforced at [`src/x402/service.ts#L109`](https://github.com/lahdlahd/taxpot/blob/main/src/x402/service.ts#L109), applied to every split at [`src/engine/engine.ts#L74`](https://github.com/lahdlahd/taxpot/blob/main/src/engine/engine.ts#L74) |
-| Demo: verified agent served, unverified turned away, two agents from one person share one tax band | Self | _pending: video timestamp_ |
+| Demo: verified agent served, unverified turned away, two agents from one person share one tax band | Self | Live run 28 Nov (`npm run m3:demo`): unverified agent → 403, never charged; agent #230 paid and served at 11% on ₦3m; agent #238 (same passport, `sameHuman(230, 238) = true`) paid and served, and both pots moved to **14.5% on ₦6m combined**. Records: [#230's pot](https://taxpot-production.up.railway.app/pot/pot_mx0s3xnoxq4p), [#238's pot](https://taxpot-production.up.railway.app/pot/pot_mx0s40igbs2l). _Video timestamp pending_ |
 | Public X post tagging @selfxyz and @Celo, with demo clip and repo | Self | _pending: link_ |
 
 ## Addresses used (Celo mainnet, chain 42220)
