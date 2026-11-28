@@ -11,6 +11,7 @@
  */
 import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { getRequestListener } from "@hono/node-server";
 import type { Address } from "viem";
 import { createPot, PotInputError, type PotInput } from "../pots.js";
 import type { Pot, Store } from "../store.js";
@@ -35,7 +36,12 @@ export interface WebDeps {
   /** Pot creations allowed per client IP per hour. */
   createsPerHour?: number;
   now?: () => number;
+  /** Handles /x402/* (the paid save-my-tax service); answers 404 there when absent. */
+  x402?: (req: IncomingMessage, res: ServerResponse) => unknown;
 }
+
+/** Adapts a Hono app (the x402 service) to Node's http handler. */
+export const honoListener = (fetch: (r: Request) => Response | Promise<Response>) => getRequestListener(fetch);
 
 const MAX_BODY = 8 * 1024;
 const POT_ID = /^pot_[a-z0-9]{4,32}$/;
@@ -117,6 +123,11 @@ export function createHandler(deps: WebDeps) {
       const url = new URL(req.url ?? "/", "http://localhost");
       const path = url.pathname.replace(/\/+$/, "") || "/";
       const method = req.method ?? "GET";
+
+      if (path.startsWith("/x402/")) {
+        if (deps.x402) return void (await deps.x402(req, res));
+        return json(res, 404, { error: "Not found" });
+      }
 
       if (method === "GET" && path === "/") return html(res, 200, homePage());
 

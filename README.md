@@ -101,6 +101,25 @@ Limits: 5 new pots per IP per hour and 300 pots per host (`CREATES_PER_HOUR`, `M
 
 `DEPOSIT_INDEX_START` keeps the host from reusing deposit addresses already handed out by a local run. Pots created locally stay in the local state file; the hosted agent doesn't watch them.
 
+## "Save my tax" for agents: x402 + Self Agent ID (M3)
+
+`POST /x402/save-my-tax` sells TaxPot to other agents for **0.01 USD₮** over x402, settled by Celo's facilitator (`api.x402.celo.org`) to the agent wallet. Body: `{"label","income","main","tax"}`. It answers with the person's deposit address, records link and rate.
+
+Checks run in this order, and each stops the request before the next:
+
+1. **Human proof.** The request must be signed by a [Self Agent ID](https://docs.self.xyz/agent-id) agent with a valid passport proof (`SelfAgentVerifier`, mainnet, exact raw body). Unverified agents get **403 and are never asked to pay**.
+2. **Input and per-person limits.** The verifier returns the human's nullifier, which is the same for every agent that person registers. Limits are counted per human, so all their agents share them: 3 agents (`sybilLimit(3)`), 3 income streams, 20 calls per 24 hours. Refusals (400/409/429) happen before payment.
+3. **Payment.** x402 `exact` scheme, priced in USD₮ units (`10000`), never the `$0.01` shorthand (which means USDC on Celo).
+4. **One tax year per person.** The agent's income stream is added to the person's ledger. Every pot that person owns is taxed on their **combined** projected income, so the ₦800,000 tax-free band is used once per human, not once per agent. Example: agent A declares ₦3m → 11%. Agent B, same passport, declares ₦3m → both pots move to 14.5% (₦6m).
+
+Run the demo from a laptop with two Self agents registered from one passport (keys exported with `self-agent register export … --out-key`):
+
+```bash
+npm run m3:demo -- --key-a .self/agent-a.key --key-b .self/agent-b.key --main 0xMAIN --tax 0xTAXPOT
+```
+
+The host needs `X402_API_KEY` (from x402.celo.org). Without it the route answers 503 and the rest of TaxPot runs normally.
+
 ## Requirements → evidence
 
 Filled in as each item is proven on mainnet.
@@ -114,7 +133,7 @@ Filled in as each item is proven on mainnet.
 | x402 PayTo address registered on Loops House | All | _pending_ |
 | Agent registered with Self Agent ID on mainnet | Self | agentId **230**: [agent-api.self.xyz/api/agent/info/42220/230](https://agent-api.self.xyz/api/agent/info/42220/230) shows `isVerified: true`, passport strength, proof fresh until 2027-11-27; owned by the agent wallet |
 | At least one x402 payment through Celo's facilitator | Self | _pending: hash_ |
-| Identity changes what the service does (`SelfAgentVerifier` check before serving or limiting) | Self | _pending: file and line_ |
+| Identity changes what the service does (`SelfAgentVerifier` check before serving or limiting) | Self | The paid service checks the human proof **before** asking for payment: [`src/x402/service.ts#L85`](https://github.com/lahdlahd/taxpot/blob/main/src/x402/service.ts#L85) (`SelfAgentVerifier.verify` on the raw body; unverified → 403), verifier built in [`src/x402/live.ts#L19`](https://github.com/lahdlahd/taxpot/blob/main/src/x402/live.ts#L19) (mainnet, `sybilLimit(3)`). The human's nullifier then decides the tax rate and the limits: per-person ledger and limits in [`src/people.ts`](https://github.com/lahdlahd/taxpot/blob/main/src/people.ts), enforced at [`src/x402/service.ts#L109`](https://github.com/lahdlahd/taxpot/blob/main/src/x402/service.ts#L109), applied to every split at [`src/engine/engine.ts#L74`](https://github.com/lahdlahd/taxpot/blob/main/src/engine/engine.ts#L74) |
 | Demo: verified agent served, unverified turned away, two agents from one person share one tax band | Self | _pending: video timestamp_ |
 | Public X post tagging @selfxyz and @Celo, with demo clip and repo | Self | _pending: link_ |
 

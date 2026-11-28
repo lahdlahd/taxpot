@@ -5,6 +5,10 @@
   "services": [
     {
       "name": "web",
+      "endpoint": "https://taxpot-production.up.railway.app"
+    },
+    {
+      "name": "source",
       "endpoint": "https://github.com/lahdlahd/taxpot"
     }
   ],

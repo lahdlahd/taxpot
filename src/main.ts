@@ -8,7 +8,9 @@ import { deriveDeposit, MainnetOps } from "./engine/mainnetOps.js";
 import { publicClient, tokenBalance } from "./lib/chain.js";
 import { agentPrivateKey, attributionTag, depositMnemonic, requireMainnetConfirmation } from "./lib/config.js";
 import { defaultStatePath, Store } from "./store.js";
-import { startWeb, type AgentStatus } from "./web/server.js";
+import { honoListener, startWeb, type AgentStatus } from "./web/server.js";
+import { createX402App } from "./x402/service.js";
+import { livePayment, liveVerifier } from "./x402/live.js";
 
 const POLL_MS = Number(process.env.POLL_MS ?? 10_000);
 const PORT = Number(process.env.PORT ?? 3000);
@@ -32,10 +34,14 @@ const status: AgentStatus = {
   lastTickError: null,
 };
 
+const derive = (i: number) => deriveDeposit(mnemonic, i).address;
+const x402App = createX402App({ store, derive, verifier: liveVerifier(), payment: livePayment(ops.agentAddress) });
+
 const server = startWeb(
   {
     store,
-    derive: (i) => deriveDeposit(mnemonic, i).address,
+    derive,
+    x402: honoListener(x402App.fetch),
     status: () => status,
     maxPots: Number(process.env.MAX_POTS ?? 300),
     createsPerHour: Number(process.env.CREATES_PER_HOUR ?? 5),

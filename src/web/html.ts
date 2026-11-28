@@ -133,7 +133,18 @@ export function potPage(r: PotRecords, justCreated: boolean): string {
     `${pot.label} · TaxPot records`,
     `${created}
 <h1>${esc(pot.label)}</h1>
-<p class="lede">Projected income ${naira(pot.projectedIncomeNgn)} a year → TaxPot saves <b>${r.ratePct.toFixed(1)}%</b> of each payment${taxFree ? " (inside the ₦800,000 tax-free band, so nothing is held back)" : ""}.</p>
+<p class="lede">${
+    r.verifiedPerson
+      ? `This income stream: ${naira(pot.projectedIncomeNgn)} a year. Self-verified person with ${r.verifiedPerson.agents} agent${r.verifiedPerson.agents === 1 ? "" : "s"}, combined projected income ${naira(r.rateIncomeNgn)}`
+      : `Projected income ${naira(pot.projectedIncomeNgn)} a year`
+  } → TaxPot saves <b>${r.ratePct.toFixed(1)}%</b> of each payment${taxFree ? " (inside the ₦800,000 tax-free band, so nothing is held back)" : ""}.</p>
+${
+  r.verifiedPerson
+    ? `<div class="card"><h2>One tax year per person</h2><p style="margin:0 0 8px">This pot was created by a <b>Self Agent ID</b>-verified agent. Every agent the same person registers shares one ledger, so the ₦800,000 tax-free band is used once, on their combined income.</p><table><thead><tr><th>Self agent</th><th>Income stream</th><th>Pot</th></tr></thead><tbody>${r.verifiedPerson.streams
+        .map((x) => `<tr><td><a href="https://agent-api.self.xyz/api/agent/info/42220/${esc(x.agentId)}" rel="noopener">#${esc(x.agentId)}</a></td><td>${naira(x.incomeNgn)}</td><td>${x.potId === pot.id ? "this pot" : "another pot"}</td></tr>`)
+        .join("")}</tbody></table></div>`
+    : ""
+}
 <div class="card">
 <p style="margin:0 0 6px"><b>Deposit address</b> <span class="muted">(send USD₮ on Celo)</span></p><div class="deposit">${esc(pot.depositAddress)}</div>
 <p style="margin:8px 0 0">Main wallet ${addrLink(pot.mainWallet)} · Tax-pot wallet ${addrLink(pot.taxWallet)} · Deposit ${addrLink(pot.depositAddress)}</p>

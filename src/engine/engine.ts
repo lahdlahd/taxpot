@@ -11,6 +11,7 @@
  */
 import type { Hex } from "viem";
 import { CONVERT_THRESHOLD_USDT, splitPayment } from "../tax/nigeria2026.js";
+import { rateIncomeNgn } from "../people.js";
 import { add, type Conversion, type Pot, type Store, type Sweep } from "../store.js";
 import type { Ops } from "./ops.js";
 
@@ -70,7 +71,7 @@ export class Engine {
     if (balance < MIN_SWEEP_USDT + SWEEP_GAS_RESERVE_USDT) return;
 
     const swept = balance - SWEEP_GAS_RESERVE_USDT;
-    const split = splitPayment(swept, pot.projectedIncomeNgn);
+    const split = splitPayment(swept, rateIncomeNgn(this.store.state, pot));
     const now = new Date(this.now()).toISOString();
     const sweep: Sweep = {
       id: this.store.newId("sw"),

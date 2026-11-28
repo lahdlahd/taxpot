@@ -22,11 +22,19 @@
     "pot:create": "tsx scripts/pot-create.ts",
     "pot:list": "tsx scripts/pot-list.ts",
     "erc8004:register": "tsx scripts/erc8004-register.ts",
-    "start": "tsx src/main.ts"
+    "start": "tsx src/main.ts",
+    "m3:demo": "tsx scripts/m3-demo.ts"
   },
   "dependencies": {
     "@celo/attribution-tags": "^0.7.0",
+    "@hono/node-server": "^2.1.11",
+    "@selfxyz/agent-sdk": "^0.3.1",
+    "@x402/core": "^2.32.0",
+    "@x402/evm": "^2.32.0",
+    "@x402/fetch": "^2.32.0",
+    "@x402/hono": "^2.32.0",
     "dotenv": "^16.4.5",
+    "hono": "^4.13.23",
     "tsx": "^4.19.2",
     "viem": "^2.31.0"
   },

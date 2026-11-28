@@ -5,6 +5,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Address, Hex } from "viem";
+import type { Person } from "./people.js";
 
 export type SweepStatus = "detected" | "sweeping" | "swept" | "forwarding" | "done" | "failed";
 export type ConversionStatus = "converting" | "converted" | "paying" | "done" | "no_quote" | "failed";
@@ -77,6 +78,8 @@ export interface State {
   conversions: Conversion[];
   incoming: Incoming[];
   logCursor: string | null;
+  /** One ledger per Self-verified human (M3). Optional so older state files still load. */
+  people?: Person[];
 }
 
 export function emptyState(): State {
