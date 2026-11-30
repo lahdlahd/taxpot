@@ -34,10 +34,17 @@ export interface Sweep {
   sweptUsdt: string;
   taxUsdt: string;
   forwardUsdt: string;
+  /** Legacy (pre-fix) nonce bookkeeping; no longer used to decide anything. */
   sweepNonce?: number;
+  /** Proven on-chain transfer hash. "resumed" only in old state files; reconciled at startup. */
   sweepTx?: Hex | "resumed";
+  /** Block recorded before the sweep was first sent; proof is searched from here. */
+  sweepFromBlock?: string;
+  sweepSentAt?: string;
   forwardNonce?: number;
   forwardTx?: Hex | "resumed";
+  forwardFromBlock?: string;
+  forwardSentAt?: string;
   error?: string;
   createdAt: string;
   updatedAt: string;
@@ -55,7 +62,10 @@ export interface Conversion {
   cngnOut?: string;
   ngnPerUsd?: number;
   payNonce?: number;
+  /** Proven on-chain cNGN transfer to the tax pot. "resumed" only in old state files; reconciled at startup. */
   payTx?: Hex | "resumed";
+  payFromBlock?: string;
+  paySentAt?: string;
   retryAt?: string;
   reason?: string;
   createdAt: string;

@@ -9,7 +9,7 @@
  * has been used, the transaction was mined and we move on instead of sending it again.
  * Everything runs sequentially, so no two agent-wallet transactions are ever in flight together.
  */
-import type { Hex } from "viem";
+import type { Address, Hex } from "viem";
 import { CONVERT_THRESHOLD_USDT, splitPayment } from "../tax/nigeria2026.js";
 import { rateIncomeNgn } from "../people.js";
 import { add, type Conversion, type Pot, type Store, type Sweep } from "../store.js";
@@ -23,6 +23,10 @@ export const SWEEP_GAS_RESERVE_USDT = 20_000n; // 0.02 USD₮
 export const NO_QUOTE_RETRY_MS = 5 * 60_000;
 /** Wait before retrying a pot whose last sweep failed. */
 export const FAILED_SWEEP_BACKOFF_MS = 60_000;
+/** A hash we broadcast that the node doesn't know yet is treated as in flight for this long. */
+export const BROADCAST_GRACE_MS = 3 * 60_000;
+/** How far before a record's creation the reconcile search starts (Celo makes about one block a second). */
+export const RECONCILE_MARGIN_BLOCKS = 600n;
 
 export type Log = (msg: string) => void;
 
@@ -34,7 +38,10 @@ export class Engine {
     private readonly now: () => number = Date.now,
   ) {}
 
+  private reconciled = false;
+
   async tick(): Promise<void> {
+    await this.reconcile();
     await this.resume();
     for (const pot of this.store.state.pots) {
       await this.maybeSweep(pot);
@@ -92,21 +99,17 @@ export class Engine {
   private async runSweep(s: Sweep): Promise<void> {
     const pot = this.store.pot(s.potId);
     try {
-      if (s.status === "detected") {
-        s.sweepNonce = await this.ops.depositNonce(pot.depositIndex);
-        this.set(s, "sweeping");
-      }
+      if (s.status === "detected") this.set(s, "sweeping");
       if (s.status === "sweeping") {
-        const nonce = await this.ops.depositNonce(pot.depositIndex);
-        if (nonce > (s.sweepNonce ?? Number.MAX_SAFE_INTEGER)) {
-          s.sweepTx ??= "resumed";
-        } else {
-          s.sweepTx = await this.ops.sweep(pot.depositIndex, BigInt(s.sweptUsdt), s.sweepNonce!, (h) => {
-            s.sweepTx = h;
-            this.store.save();
-          });
-        }
-        // Book the money exactly once, on the sweeping -> swept transition.
+        const hash = await this.transferStep(
+          s,
+          { hash: "sweepTx", fromBlock: "sweepFromBlock", sentAt: "sweepSentAt" },
+          { token: "USDT", from: pot.depositAddress, to: this.ops.agentAddress, amount: BigInt(s.sweptUsdt) },
+          (cb) => this.ops.sweep(pot.depositIndex, BigInt(s.sweptUsdt), cb),
+        );
+        if (!hash) return; // still pending on-chain; check again next tick
+        s.sweepTx = hash;
+        // Book the money exactly once, on the proven sweeping -> swept transition.
         pot.pendingTaxUsdt = add(pot.pendingTaxUsdt, s.taxUsdt);
         pot.totals.sweptUsdt = add(pot.totals.sweptUsdt, s.sweptUsdt);
         pot.totals.taxUsdt = add(pot.totals.taxUsdt, s.taxUsdt);
@@ -118,19 +121,17 @@ export class Engine {
           this.set(s, "done");
           return;
         }
-        s.forwardNonce = await this.ops.agentNonce();
         this.set(s, "forwarding");
       }
       if (s.status === "forwarding") {
-        const nonce = await this.ops.agentNonce();
-        if (nonce > (s.forwardNonce ?? Number.MAX_SAFE_INTEGER)) {
-          s.forwardTx ??= "resumed";
-        } else {
-          s.forwardTx = await this.ops.sendFromAgent("USDT", pot.mainWallet, BigInt(s.forwardUsdt), s.forwardNonce!, (h) => {
-            s.forwardTx = h;
-            this.store.save();
-          });
-        }
+        const hash = await this.transferStep(
+          s,
+          { hash: "forwardTx", fromBlock: "forwardFromBlock", sentAt: "forwardSentAt" },
+          { token: "USDT", from: this.ops.agentAddress, to: pot.mainWallet, amount: BigInt(s.forwardUsdt) },
+          (cb) => this.ops.sendFromAgent("USDT", pot.mainWallet, BigInt(s.forwardUsdt), cb),
+        );
+        if (!hash) return;
+        s.forwardTx = hash;
         pot.totals.forwardedUsdt = add(pot.totals.forwardedUsdt, s.forwardUsdt);
         this.set(s, "done");
         this.log(`[${pot.label}] forwarded ${fmt(BigInt(s.forwardUsdt))} USD₮ to main wallet: ${s.forwardTx}`);
@@ -138,7 +139,7 @@ export class Engine {
     } catch (e) {
       // Only a sweep that never left "detected"/"sweeping" without broadcasting can safely fail;
       // anything already booked stays in its state and is resumed next tick.
-      if (s.status === "sweeping" && !s.sweepTx) {
+      if (s.status === "sweeping" && !s.sweepTx && !s.sweepSentAt) {
         s.error = String(e);
         this.set(s, "failed");
       }
@@ -194,20 +195,16 @@ export class Engine {
         this.set(c, "converted");
         this.log(`[${pot.label}] swapped ${fmt(BigInt(c.sellUsdt))} USD₮ -> ${fmt(result.cngnOut)} cNGN: ${c.swapTx}`);
       }
-      if (c.status === "converted") {
-        c.payNonce = await this.ops.agentNonce();
-        this.set(c, "paying");
-      }
+      if (c.status === "converted") this.set(c, "paying");
       if (c.status === "paying") {
-        const nonce = await this.ops.agentNonce();
-        if (nonce > (c.payNonce ?? Number.MAX_SAFE_INTEGER)) {
-          c.payTx ??= "resumed";
-        } else {
-          c.payTx = await this.ops.sendFromAgent("cNGN", pot.taxWallet, BigInt(c.cngnOut ?? "0"), c.payNonce!, (h) => {
-            c.payTx = h;
-            this.store.save();
-          });
-        }
+        const hash = await this.transferStep(
+          c,
+          { hash: "payTx", fromBlock: "payFromBlock", sentAt: "paySentAt" },
+          { token: "cNGN", from: this.ops.agentAddress, to: pot.taxWallet, amount: BigInt(c.cngnOut ?? "0") },
+          (cb) => this.ops.sendFromAgent("cNGN", pot.taxWallet, BigInt(c.cngnOut ?? "0"), cb),
+        );
+        if (!hash) return;
+        c.payTx = hash;
         pot.totals.cngnSaved = add(pot.totals.cngnSaved, c.cngnOut ?? "0");
         this.set(c, "done");
         this.log(`[${pot.label}] paid ${fmt(BigInt(c.cngnOut ?? "0"))} cNGN into the tax pot: ${c.payTx}`);
@@ -218,6 +215,85 @@ export class Engine {
       }
       this.log(`[${pot.label}] conversion ${c.id} error: ${e}`);
     }
+  }
+
+  /**
+   * One money-moving step, decided by on-chain proof rather than nonce arithmetic:
+   *   1. record the current block BEFORE the first send (proof is searched from there);
+   *   2. a hash we broadcast that is mined -> done; still pending (or just sent) -> wait;
+   *   3. otherwise look for a matching Transfer on-chain since that block -> done;
+   *   4. otherwise (never sent, rejected, dropped) send now.
+   * Returns the proven hash, or null when the answer is "not yet".
+   */
+  private async transferStep<T extends object>(
+    rec: T,
+    keys: { hash: keyof T; fromBlock: keyof T; sentAt: keyof T },
+    proof: { token: "USDT" | "cNGN"; from: Address; to: Address; amount: bigint },
+    send: (onBroadcast: (h: Hex) => void) => Promise<Hex>,
+  ): Promise<Hex | null> {
+    const r = rec as Record<string, unknown>;
+    const [hk, bk, sk] = [keys.hash, keys.fromBlock, keys.sentAt] as string[];
+    if (!r[bk]) {
+      r[bk] = (await this.ops.blockNumber()).toString();
+      this.store.save();
+    }
+    const known = r[hk];
+    if (typeof known === "string" && known.startsWith("0x")) {
+      const state = await this.ops.txState(known as Hex);
+      if (state === "mined") return known as Hex;
+      const recent = typeof r[sk] === "string" && this.now() - Date.parse(r[sk] as string) < BROADCAST_GRACE_MS;
+      if (state === "pending" || (state === "unknown" && recent)) return null;
+    }
+    const found = await this.ops.findTransfer(proof.token, proof.from, proof.to, proof.amount, BigInt(r[bk] as string));
+    if (found) return found;
+    r[hk] = undefined;
+    return send((h) => {
+      r[hk] = h;
+      r[sk] = new Date(this.now()).toISOString();
+      this.store.save();
+    });
+  }
+
+  /**
+   * Old state files marked some steps "resumed" from a nonce comparison, which a stale RPC read could
+   * fake (30 Nov: a cNGN payment was marked done but never sent). Put every such step back in flight,
+   * searching for proof from shortly before it was created, so the engine either finds the transfer
+   * or sends it. Runs once per process.
+   */
+  async reconcile(): Promise<void> {
+    if (this.reconciled) return;
+    const latest = await this.ops.blockNumber();
+    const blockNear = (iso: string) => {
+      const secs = BigInt(Math.max(0, Math.floor((this.now() - Date.parse(iso)) / 1000)));
+      const b = latest - secs - RECONCILE_MARGIN_BLOCKS;
+      return (b > 0n ? b : 0n).toString();
+    };
+    for (const s of this.store.state.sweeps) {
+      if (s.sweepTx === "resumed") {
+        s.error = "sweep was marked resumed without proof; check manually";
+        this.log(`RECONCILE: sweep ${s.id} has no proven sweep hash; leaving it for a manual check`);
+      }
+      if (s.status === "done" && s.forwardTx === "resumed") {
+        const pot = this.store.pot(s.potId);
+        pot.totals.forwardedUsdt = (BigInt(pot.totals.forwardedUsdt) - BigInt(s.forwardUsdt)).toString();
+        s.forwardTx = undefined;
+        s.forwardFromBlock = blockNear(s.createdAt);
+        s.status = "forwarding";
+        this.log(`RECONCILE: sweep ${s.id} forward unproven; re-checking from block ${s.forwardFromBlock}`);
+      }
+    }
+    for (const c of this.store.state.conversions) {
+      if (c.status === "done" && c.payTx === "resumed") {
+        const pot = this.store.pot(c.potId);
+        pot.totals.cngnSaved = (BigInt(pot.totals.cngnSaved) - BigInt(c.cngnOut ?? "0")).toString();
+        c.payTx = undefined;
+        c.payFromBlock = blockNear(c.createdAt);
+        c.status = "paying";
+        this.log(`RECONCILE: conversion ${c.id} payment unproven; re-checking from block ${c.payFromBlock}`);
+      }
+    }
+    this.store.save();
+    this.reconciled = true;
   }
 
   private giveBack(c: Conversion, pot: Pot, reason: string, status: "failed" | "no_quote" = "failed"): void {

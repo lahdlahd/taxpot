@@ -11,14 +11,27 @@ const TAXW = "0x00000000000000000000000000000000000000c1" as Address;
 const dep = (i: number) => `0x${(0xd00 + i).toString(16).padStart(40, "0")}` as Address;
 const h = (n: number) => `0x${n.toString(16).padStart(64, "0")}` as Hex;
 
-/** In-memory chain: balances, nonces, and switches to simulate failures. */
+/**
+ * In-memory chain: balances, a block counter, a Transfer log, transaction states, and switches that
+ * reproduce real failures (a send rejected before broadcast, a crash after broadcast, a tx left pending).
+ */
+type Label = "sweep" | "forward" | "pay";
 class FakeOps implements Ops {
+  agentAddress = AGENT;
   usdt = new Map<string, bigint>();
   cngn = new Map<string, bigint>();
-  nonces = new Map<string, number>();
+  block = 1000n;
+  transfers: { token: "USDT" | "cNGN"; from: string; to: string; amount: bigint; hash: Hex; block: bigint }[] = [];
+  states = new Map<Hex, "mined" | "reverted" | "pending">();
+  pendingEffects = new Map<Hex, () => void>();
   txs: string[] = [];
   convertResults: ConvertResult[] = [];
-  crashAfterBroadcast = new Set<string>(); // "sweep" | "forward" | "pay"
+  /** Send throws before broadcasting, e.g. "nonce too low" after a stale nonce read (the 30 Nov bug). */
+  rejectNext = new Set<Label>();
+  /** Transaction is mined, then the process dies before recording completion. */
+  crashAfterBroadcast = new Set<Label>();
+  /** Transaction is broadcast but not mined yet when the process dies. */
+  pendingAfterBroadcast = new Set<Label>();
   convertThrows = false;
   rate = 1438.57;
   private n = 0;
@@ -29,11 +42,22 @@ class FakeOps implements Ops {
   async usdtBalance(a: Address) {
     return this.usdt.get(a) ?? 0n;
   }
-  async depositNonce(i: number) {
-    return this.nonces.get(dep(i)) ?? 0;
+  async blockNumber() {
+    return this.block;
   }
-  async agentNonce() {
-    return this.nonces.get(AGENT) ?? 0;
+  async findTransfer(token: "USDT" | "cNGN", from: Address, to: Address, amount: bigint, fromBlock: bigint) {
+    return this.transfers.find((t) => t.token === token && t.from === from && t.to === to && t.amount === amount && t.block >= fromBlock)?.hash ?? null;
+  }
+  async txState(hash: Hex) {
+    return this.states.get(hash) ?? "unknown";
+  }
+  /** Mines every pending transaction. */
+  mineAll() {
+    for (const [hash, effect] of this.pendingEffects) {
+      effect();
+      this.states.set(hash, "mined");
+    }
+    this.pendingEffects.clear();
   }
   private move(map: Map<string, bigint>, from: string, to: string, amt: bigint) {
     const bal = map.get(from) ?? 0n;
@@ -41,27 +65,33 @@ class FakeOps implements Ops {
     map.set(from, bal - amt);
     map.set(to, (map.get(to) ?? 0n) + amt);
   }
-  private mine(sender: string, nonce: number, label: string, effect: () => void, onBroadcast: (h: Hex) => void): Hex {
-    const current = this.nonces.get(sender) ?? 0;
-    if (nonce !== current) throw new Error(`nonce ${nonce} != ${current}`);
-    effect();
-    this.nonces.set(sender, current + 1);
+  private send(label: Label, token: "USDT" | "cNGN", from: string, to: string, amount: bigint, extra: () => void, onBroadcast: (h: Hex) => void): Hex {
+    if (this.rejectNext.delete(label)) throw new Error("nonce too low");
     const hash = h(++this.n);
-    this.txs.push(label);
+    const effect = () => {
+      this.move(token === "USDT" ? this.usdt : this.cngn, from, to, amount);
+      extra();
+      this.block += 1n;
+      this.transfers.push({ token, from, to, amount, hash, block: this.block });
+      this.txs.push(`${label}:${amount}`);
+    };
     onBroadcast(hash);
-    if (this.crashAfterBroadcast.delete(label.split(":")[0])) throw new Error(`crash after ${label}`);
+    if (this.pendingAfterBroadcast.delete(label)) {
+      this.states.set(hash, "pending");
+      this.pendingEffects.set(hash, effect);
+      throw new Error(`crash with ${label} pending`);
+    }
+    effect();
+    this.states.set(hash, "mined");
+    if (this.crashAfterBroadcast.delete(label)) throw new Error(`crash after ${label}`);
     return hash;
   }
-  async sweep(i: number, amount: bigint, nonce: number, cb: (h: Hex) => void) {
+  async sweep(i: number, amount: bigint, cb: (h: Hex) => void) {
     // Gas is paid in USD₮ from the reserve left behind.
-    return this.mine(dep(i), nonce, `sweep:${amount}`, () => {
-      this.move(this.usdt, dep(i), AGENT, amount);
-      this.usdt.set(dep(i), (this.usdt.get(dep(i)) ?? 0n) - 2_000n);
-    }, cb);
+    return this.send("sweep", "USDT", dep(i), AGENT, amount, () => this.usdt.set(dep(i), (this.usdt.get(dep(i)) ?? 0n) - 2_000n), cb);
   }
-  async sendFromAgent(token: "USDT" | "cNGN", to: Address, amount: bigint, nonce: number, cb: (h: Hex) => void) {
-    const label = token === "USDT" ? "forward" : "pay";
-    return this.mine(AGENT, nonce, `${label}:${amount}`, () => this.move(token === "USDT" ? this.usdt : this.cngn, AGENT, to, amount), cb);
+  async sendFromAgent(token: "USDT" | "cNGN", to: Address, amount: bigint, cb: (h: Hex) => void) {
+    return this.send(token === "USDT" ? "forward" : "pay", token, AGENT, to, amount, () => {}, cb);
   }
   async convert(sell: bigint, onQuoted: (r: string, c: string) => void): Promise<ConvertResult> {
     if (this.convertThrows) throw new Error("network down");
@@ -71,7 +101,7 @@ class FakeOps implements Ops {
     this.move(this.usdt, AGENT, "maker", sell);
     const out = (sell * 143857n) / 100n;
     this.cngn.set(AGENT, (this.cngn.get(AGENT) ?? 0n) + out);
-    this.nonces.set(AGENT, (this.nonces.get(AGENT) ?? 0) + 2); // approve + swap
+    this.block += 2n; // approve + swap
     this.txs.push(`swap:${sell}`);
     return { status: "filled", rfqId: "rfq1", approveTx: h(900), swapTx: h(901), cngnOut: out, ngnPerUsd: this.rate };
   }
@@ -205,4 +235,114 @@ test("crash right after the cNGN payment is broadcast: the tax pot is paid once"
   await engine.tick();
   assert.equal(ops.txs.filter((t) => t.startsWith("pay")).length, 1);
   assert.equal(store.state.conversions[0].status, "done");
+});
+
+// ---------- 30 Nov regression: a step must only count as done once its transfer is on-chain ----------
+
+const TAX_CNGN = (swept: bigint) => (((swept * 138_000n) / 1_000_000n) * 143857n) / 100n;
+const SWEPT = 15_000_000n - SWEEP_GAS_RESERVE_USDT;
+
+test("cNGN payment rejected (stale nonce): not marked done; paid on the next tick, once", async () => {
+  const { ops, engine, store, pot } = setup();
+  ops.rejectNext.add("pay");
+  pay(ops, 15_000_000n);
+  await engine.tick();
+  assert.equal(store.state.conversions[0].status, "paying");
+  assert.equal(ops.cngn.get(TAXW) ?? 0n, 0n);
+  assert.equal(pot.totals.cngnSaved, "0", "nothing booked as saved before it arrives");
+  await engine.tick();
+  assert.equal(ops.cngn.get(TAXW), TAX_CNGN(SWEPT));
+  assert.equal(ops.txs.filter((t) => t.startsWith("pay")).length, 1);
+  const c = store.state.conversions[0];
+  assert.equal(c.status, "done");
+  assert.match(String(c.payTx), /^0x/);
+  assert.equal(pot.totals.cngnSaved, TAX_CNGN(SWEPT).toString());
+});
+
+test("forward rejected: not marked done; the user is paid on the next tick, once", async () => {
+  const { ops, engine, store } = setup();
+  ops.rejectNext.add("forward");
+  pay(ops, 15_000_000n);
+  await engine.tick();
+  assert.equal(store.state.sweeps[0].status, "forwarding");
+  assert.equal(ops.usdt.get(MAIN) ?? 0n, 0n);
+  await engine.tick();
+  assert.equal(ops.txs.filter((t) => t.startsWith("forward")).length, 1);
+  assert.equal(store.state.sweeps[0].status, "done");
+  assert.match(String(store.state.sweeps[0].forwardTx), /^0x/);
+});
+
+test("sweep rejected before broadcast: nothing booked; a fresh sweep runs after the back-off", async () => {
+  const { ops, engine, store, pot, clock } = setup();
+  ops.rejectNext.add("sweep");
+  pay(ops, 15_000_000n);
+  await engine.tick();
+  assert.equal(pot.totals.sweptUsdt, "0");
+  assert.equal(store.state.sweeps[0].status, "failed");
+  clock.advance(60_001);
+  await engine.tick();
+  assert.equal(pot.totals.sweptUsdt, SWEPT.toString());
+  assert.equal(ops.txs.filter((t) => t.startsWith("sweep")).length, 1);
+});
+
+test("payment left pending: waits for it instead of sending again", async () => {
+  const { ops, engine, store } = setup();
+  ops.pendingAfterBroadcast.add("pay");
+  pay(ops, 15_000_000n);
+  await engine.tick();
+  await engine.tick(); // still pending: must not resend
+  assert.equal(ops.pendingEffects.size, 1);
+  assert.equal(store.state.conversions[0].status, "paying");
+  ops.mineAll();
+  await engine.tick();
+  assert.equal(ops.txs.filter((t) => t.startsWith("pay")).length, 1);
+  assert.equal(store.state.conversions[0].status, "done");
+});
+
+test("payment dropped by the network: resent once after the grace period", async () => {
+  const { ops, engine, store, clock } = setup();
+  ops.pendingAfterBroadcast.add("pay");
+  pay(ops, 15_000_000n);
+  await engine.tick();
+  ops.pendingEffects.clear(); // dropped: never mined
+  ops.states.clear(); // the node no longer knows the hash
+  await engine.tick(); // within the grace period: wait
+  assert.equal(ops.cngn.get(TAXW) ?? 0n, 0n);
+  clock.advance(3 * 60_000 + 1);
+  await engine.tick();
+  assert.equal(ops.cngn.get(TAXW), TAX_CNGN(SWEPT));
+  assert.equal(store.state.conversions[0].status, "done");
+});
+
+test("reconcile: an old 'resumed' payment that never happened is sent, and booked once", async () => {
+  const { ops, engine, store, pot } = setup();
+  ops.rejectNext.add("pay");
+  pay(ops, 15_000_000n);
+  await engine.tick();
+  // Recreate the pre-fix state: marked done and "resumed", money still in the agent wallet.
+  const c = store.state.conversions[0];
+  Object.assign(c, { status: "done", payTx: "resumed", payFromBlock: undefined });
+  pot.totals.cngnSaved = c.cngnOut!;
+  const fresh = new Engine(store, ops, () => {}, () => Date.parse("2026-11-28T10:05:00Z"));
+  await fresh.tick();
+  assert.equal(ops.cngn.get(TAXW), TAX_CNGN(SWEPT));
+  assert.equal(ops.txs.filter((t) => t.startsWith("pay")).length, 1);
+  assert.equal(c.status, "done");
+  assert.match(String(c.payTx), /^0x/);
+  assert.equal(pot.totals.cngnSaved, c.cngnOut);
+});
+
+test("reconcile: an old 'resumed' payment that did happen is found on-chain, not paid twice", async () => {
+  const { ops, engine, store, pot } = setup();
+  pay(ops, 15_000_000n);
+  await engine.tick();
+  const c = store.state.conversions[0];
+  const real = c.payTx;
+  Object.assign(c, { payTx: "resumed", payFromBlock: undefined });
+  const fresh = new Engine(store, ops, () => {}, () => Date.parse("2026-11-28T10:05:00Z"));
+  await fresh.tick();
+  assert.equal(ops.txs.filter((t) => t.startsWith("pay")).length, 1);
+  assert.equal(c.payTx, real);
+  assert.equal(c.status, "done");
+  assert.equal(pot.totals.cngnSaved, c.cngnOut);
 });

@@ -7,16 +7,20 @@ import type { Address, Hex } from "viem";
 export interface Ops {
   depositAddress(index: number): Address;
   usdtBalance(address: Address): Promise<bigint>;
-  /** Next nonce of the deposit address / agent wallet (count of mined transactions). */
-  depositNonce(index: number): Promise<number>;
-  agentNonce(): Promise<number>;
+  agentAddress: Address;
+  /** Latest block number. */
+  blockNumber(): Promise<bigint>;
   /**
-   * Sends `amount` USD₮ from deposit address `index` to the agent wallet; gas paid in USD₮ from the deposit.
-   * Uses exactly `nonce`, so a retry can only replace a pending transaction, never pay twice.
+   * Proof that money moved: the hash of a mined `Transfer(from, to, amount)` of `token`
+   * at or after `fromBlock`, or null. This, not nonce arithmetic, decides whether a step happened.
    */
-  sweep(index: number, amount: bigint, nonce: number, onBroadcast: (hash: Hex) => void): Promise<Hex>;
-  /** Sends a token from the agent wallet (gas in USD₮), with exactly `nonce`. */
-  sendFromAgent(token: "USDT" | "cNGN", to: Address, amount: bigint, nonce: number, onBroadcast: (hash: Hex) => void): Promise<Hex>;
+  findTransfer(token: "USDT" | "cNGN", from: Address, to: Address, amount: bigint, fromBlock: bigint): Promise<Hex | null>;
+  /** What the chain knows about a transaction we broadcast. */
+  txState(hash: Hex): Promise<"mined" | "reverted" | "pending" | "unknown">;
+  /** Sends `amount` USD₮ from deposit address `index` to the agent wallet; gas paid in USD₮ from the deposit. Waits; throws on revert. */
+  sweep(index: number, amount: bigint, onBroadcast: (hash: Hex) => void): Promise<Hex>;
+  /** Sends a token from the agent wallet (gas in USD₮). Waits; throws on revert. */
+  sendFromAgent(token: "USDT" | "cNGN", to: Address, amount: bigint, onBroadcast: (hash: Hex) => void): Promise<Hex>;
   /** Textile: firm quote, approve, swap. Exact-input sellUsdt. */
   convert(sellUsdt: bigint, onQuoted: (rfqId: string, claimToken: string) => void): Promise<ConvertResult>;
   /** Looks up a conversion that was in flight when the agent stopped. */

@@ -7,14 +7,17 @@ import {
   encodeFunctionData,
   erc20Abi,
   getAddress,
+  parseAbiItem,
   type Address,
   type Hex,
 } from "viem";
 import { mnemonicToAccount, privateKeyToAccount, type HDAccount } from "viem/accounts";
-import { minedNonce, publicClient, sendPayingGasInUsdt, taggedWallet, tokenBalance, type TaggedWallet } from "../lib/chain.js";
+import { publicClient, sendPayingGasInUsdt, taggedWallet, tokenBalance, type TaggedWallet } from "../lib/chain.js";
 import { CHAIN_ID, TEXTILE_REACTOR, TOKENS } from "../lib/config.js";
 import { expiresAtMs, requestFirm, signTakerProof, status, submitTx } from "../lib/textile.js";
 import type { ConvertResult, Ops } from "./ops.js";
+
+const TRANSFER = parseAbiItem("event Transfer(address indexed from, address indexed to, uint256 value)");
 
 export function deriveDeposit(mnemonic: string, index: number): HDAccount {
   return mnemonicToAccount(mnemonic, { addressIndex: index });
@@ -57,34 +60,53 @@ export class MainnetOps implements Ops {
     return tokenBalance("USDT", address);
   }
 
-  depositNonce(index: number) {
-    return minedNonce(this.depositAddress(index));
+  blockNumber() {
+    return publicClient.getBlockNumber();
   }
 
-  agentNonce() {
-    return minedNonce(this.agent.address);
+  async findTransfer(token: "USDT" | "cNGN", from: Address, to: Address, amount: bigint, fromBlock: bigint): Promise<Hex | null> {
+    const latest = await publicClient.getBlockNumber();
+    for (let start = fromBlock; start <= latest; start += 5000n) {
+      const end = start + 4999n > latest ? latest : start + 4999n;
+      const logs = await publicClient.getLogs({ address: TOKENS[token].address, event: TRANSFER, args: { from, to }, fromBlock: start, toBlock: end });
+      const hit = logs.find((l) => l.args.value === amount);
+      if (hit) return hit.transactionHash;
+    }
+    return null;
   }
 
-  async sweep(index: number, amount: bigint, nonce: number, onBroadcast: (h: Hex) => void): Promise<Hex> {
+  async txState(hash: Hex): Promise<"mined" | "reverted" | "pending" | "unknown"> {
+    try {
+      const r = await publicClient.getTransactionReceipt({ hash });
+      return r.status === "success" ? "mined" : "reverted";
+    } catch {
+      try {
+        await publicClient.getTransaction({ hash });
+        return "pending";
+      } catch {
+        return "unknown";
+      }
+    }
+  }
+
+  async sweep(index: number, amount: bigint, onBroadcast: (h: Hex) => void): Promise<Hex> {
     const { hash } = await sendPayingGasInUsdt(
       this.depositWallet(index),
       {
         to: TOKENS.USDT.address,
         data: encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [this.agent.address, amount] }),
-        nonce,
       },
       onBroadcast,
     );
     return hash;
   }
 
-  async sendFromAgent(token: "USDT" | "cNGN", to: Address, amount: bigint, nonce: number, onBroadcast: (h: Hex) => void): Promise<Hex> {
+  async sendFromAgent(token: "USDT" | "cNGN", to: Address, amount: bigint, onBroadcast: (h: Hex) => void): Promise<Hex> {
     const { hash } = await sendPayingGasInUsdt(
       this.agentWallet,
       {
         to: TOKENS[token].address,
         data: encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [to, amount] }),
-        nonce,
       },
       onBroadcast,
     );
