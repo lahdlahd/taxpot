@@ -7,6 +7,7 @@
 import { getAddress, type Address } from "viem";
 import { createPot, validatePotInput, type PotInput } from "./pots.js";
 import type { Pot, State, Store } from "./store.js";
+import type { Deductions } from "./tax/deductions.js";
 
 export const LIMITS = {
   /** Agents one human may use with TaxPot (passed to SelfAgentVerifier.sybilLimit). */
@@ -34,6 +35,8 @@ export interface Person {
   streams: Stream[];
   /** Timestamps of paid calls in the last 24 hours. */
   calls: string[];
+  /** Deductions for this person, applied to their combined income. */
+  deductions?: Deductions;
   createdAt: string;
 }
 

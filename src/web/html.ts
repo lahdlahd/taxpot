@@ -2,6 +2,7 @@
  * Server-rendered pages. No JavaScript; every value is escaped.
  */
 import { BANDS_2026, effectiveRate } from "../tax/nigeria2026.js";
+import { DEDUCTION_FIELDS, RENT_RELIEF_CAP_NGN, type Deductions, type TaxEstimate } from "../tax/deductions.js";
 import { MIN_SWEEP_USDT, SWEEP_GAS_RESERVE_USDT } from "../engine/engine.js";
 import type { Conversion, Sweep } from "../store.js";
 import { usd, type PotRecords } from "./records.js";
@@ -45,29 +46,70 @@ button{margin-top:18px;background:var(--green);color:#fff;border:0;border-radius
 table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:9px 6px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--muted);font-weight:600}
 .pill{display:inline-block;border-radius:20px;padding:1px 9px;font-size:12px;font-weight:600;background:#eef1ef}.pill.done{background:var(--green-soft);color:var(--green)}.pill.failed{background:#fdeaea;color:var(--bad)}.pill.wait{background:var(--warn-soft);color:var(--warn)}
 .muted{color:var(--muted)}footer{margin-top:30px;color:var(--muted);font-size:13px}
+details{margin-top:16px;border:1px solid var(--line);border-radius:10px;padding:10px 14px}summary{cursor:pointer;font-weight:600}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}
+.track{border-radius:12px;padding:18px;margin-bottom:18px;border:1px solid}.track h2{margin-bottom:6px}
+.track.ok{background:var(--green-soft);border-color:#bfe1cf}.track.behind{background:var(--warn-soft);border-color:#f0d9a0}
+.track.ok h2{color:var(--green)}.track.behind h2{color:var(--warn)}
+.num{text-align:right;font-variant-numeric:tabular-nums}tr.total td{font-weight:700;border-top:2px solid var(--line)}
+.cta{display:inline-block;margin-top:14px;background:var(--green);color:#fff;border-radius:8px;padding:12px 20px;font-weight:700;text-decoration:none}
+@media(max-width:700px){.grid2{grid-template-columns:1fr}}
 @media(max-width:700px){.steps,.stats{grid-template-columns:1fr 1fr}h1{font-size:25px}}
 `;
 
 function layout(title: string, body: string): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(title)}</title><style>${CSS}</style></head><body><div class="wrap">
-<header><a class="brand" href="/">Tax<span>Pot</span></a><a href="https://github.com/lahdlahd/taxpot" rel="noopener">Source</a></header>
+<header><a class="brand" href="/">Tax<span>Pot</span></a><span><a href="/calculator">Tax calculator</a> · <a href="https://github.com/lahdlahd/taxpot" rel="noopener">Source</a></span></header>
 ${body}
 <footer>TaxPot runs on Celo mainnet. Payments are split by an agent; tax is converted to cNGN on Textile FX. Every transaction is public on <a href="${CELOSCAN}">Celoscan</a>.</footer>
 </div></body></html>`;
 }
 
 const NOTICES = `<div class="notice">
-<p><b>Not tax advice.</b> TaxPot estimates Nigerian personal income tax from the 2026 bands on your projected yearly income. It doesn't apply reliefs (rent, pension, NHF) and doesn't file anything. Check your position with a tax professional.</p>
+<p><b>Not tax advice.</b> TaxPot estimates Nigerian personal income tax under the Nigeria Tax Act 2025 from your projected yearly income and the deductions you enter. It doesn't check your documents or file anything. Check your position with a tax professional.</p>
 <p><b>TaxPot briefly holds your money.</b> Payments land at a deposit address the agent controls, then go out within a minute or so: the rest to your main wallet in USD₮, the tax share to your tax-pot wallet in cNGN. This is a hackathon build. Only send amounts you're comfortable testing with.</p>
 <p><b>USD₮ on Celo only.</b> Send at least ${dollars(MIN_PAYMENT)} per payment. Other tokens or networks sent to a deposit address aren't processed.</p>
 </div>`;
 
-export interface FormValues {
+export type FormValues = {
   label?: string;
   income?: string;
   main?: string;
   tax?: string;
+} & { [K in keyof Deductions]?: string };
+
+/** The optional deductions inputs, shared by the setup form and the calculator. */
+function deductionInputs(values: FormValues, open: boolean): string {
+  const fields = DEDUCTION_FIELDS.map(
+    (f) => `<div><label for="${f.key}">${esc(f.label)} <small>(${esc(f.hint)})</small></label>
+<input id="${f.key}" name="${f.key}" inputmode="numeric" value="${esc(values[f.key])}" placeholder="0"></div>`,
+  ).join("");
+  return `<details${open ? " open" : ""}><summary>Deductions (optional): rent, pension, health insurance, work expenses</summary>
+<p class="muted" style="font-size:14px;margin:8px 0 0">Under the Nigeria Tax Act 2025 these come off your income before tax. Enter yearly amounts in naira. Keep receipts: the law requires documents for every deduction.</p>
+<div class="grid2">${fields}</div></details>`;
+}
+
+/** Income, deductions, chargeable income and tax, band by band. */
+function estimateTables(e: TaxEstimate): string {
+  const ded = e.lines.length
+    ? e.lines
+        .map((l) => `<tr><td>${esc(l.label)}${l.key === "rentPaidNgn" ? ` <span class="muted">(20% of ${naira(l.enteredNgn)}, max ${naira(RENT_RELIEF_CAP_NGN)})</span>` : ""}</td><td class="num">−${naira(l.claimedNgn)}</td></tr>`)
+        .join("")
+    : `<tr><td class="muted">No deductions entered</td><td class="num">₦0</td></tr>`;
+  const bands = e.bands
+    .filter((b) => b.taxedNgn > 0 || b.fromNgn === 0)
+    .map(
+      (b) =>
+        `<tr><td>${b.toNgn === Infinity ? `Above ${naira(b.fromNgn)}` : `${naira(b.fromNgn)} – ${naira(b.toNgn)}`}</td><td class="num">${(b.rate * 100).toFixed(0)}%</td><td class="num">${naira(b.taxedNgn)}</td><td class="num">${naira(b.taxNgn)}</td></tr>`,
+    )
+    .join("");
+  return `<table><tbody>
+<tr><td>Projected yearly income</td><td class="num">${naira(e.grossNgn)}</td></tr>${ded}
+<tr class="total"><td>Chargeable income</td><td class="num">${naira(e.chargeableNgn)}</td></tr></tbody></table>
+<h2 style="margin-top:18px">Tax, band by band</h2>
+<table><thead><tr><th>Band</th><th class="num">Rate</th><th class="num">Taxed</th><th class="num">Tax</th></tr></thead><tbody>${bands}
+<tr class="total"><td>Total tax for the year</td><td></td><td></td><td class="num">${naira(e.annualTaxNgn)}</td></tr></tbody></table>`;
 }
 
 export function homePage(values: FormValues = {}, error?: string): string {
@@ -95,9 +137,10 @@ ${error ? `<div class="err">${esc(error)}</div>` : ""}
 <input id="main" name="main" class="mono" required value="${esc(values.main)}" placeholder="0x…">
 <label for="tax">Tax-pot wallet <small>(receives the tax share, in cNGN; use a separate wallet)</small></label>
 <input id="tax" name="tax" class="mono" required value="${esc(values.tax)}" placeholder="0x…">
+${deductionInputs(values, DEDUCTION_FIELDS.some((f) => values[f.key]))}
 <button type="submit">Create my pot</button>
 </form>
-<p class="muted" style="font-size:13px;margin-top:14px">2026 bands: ${esc(bands)}.</p>
+<p class="muted" style="font-size:13px;margin-top:14px">2026 bands: ${esc(bands)}. <a href="/calculator">Work out your tax first</a>.</p>
 </div>
 ${NOTICES}`,
   );
@@ -120,6 +163,32 @@ function conversionRow(c: Conversion): string {
   return `<tr><td>${esc(when(c.createdAt))}</td><td>${dollars(usd(c.sellUsdt))}</td><td>${c.cngnOut ? cngn(usd(c.cngnOut)) : "—"}</td><td>${esc(rate)}</td><td>${statusPill(c.status)}${c.status === "no_quote" ? ' <span class="muted">retries automatically</span>' : ""}</td><td>${links || '<span class="muted">—</span>'}</td></tr>`;
 }
 
+/** "Am I on track?": plain words, in naira where a rate is known. */
+function trackCard(r: PotRecords): string {
+  const t = r.track;
+  const amount = (abs: number, ngn: number | null) => (ngn !== null ? naira(Math.abs(ngn)) : dollars(Math.abs(abs)));
+  const yearLine = r.year.projectedTaxNgn > 0 ? ` Estimated tax for 2026: ${naira(r.year.projectedTaxNgn)}. Saved so far: ${naira(r.year.savedNgn)}.` : "";
+  switch (t.state) {
+    case "behind":
+      return `<div class="track behind"><h2>You're behind by ${amount(t.gapUsd, t.gapNgn)}</h2><p style="margin:0">Your plan changed after some payments came in (higher income, fewer deductions or another agent). TaxPot will save a little more from your next payments, at most half again of the usual share, until you're level.${yearLine}</p></div>`;
+    case "ahead":
+      return `<div class="track ok"><h2>You're ahead by ${amount(t.gapUsd, t.gapNgn)}</h2><p style="margin:0">You've set aside more than your current plan needs. TaxPot will save less from your next payments until you're level; what's saved stays in your tax pot.${yearLine}</p></div>`;
+    case "no_tax":
+      return `<div class="track ok"><h2>No tax due at this income</h2><p style="margin:0">After deductions your income is inside the ₦800,000 tax-free band, so TaxPot forwards everything.</p></div>`;
+    case "no_payments":
+      return `<div class="track ok"><h2>Ready for your first payment</h2><p style="margin:0">TaxPot will save ${r.ratePct.toFixed(1)}% of each payment.${yearLine}</p></div>`;
+    default:
+      return `<div class="track ok"><h2>You're on track</h2><p style="margin:0">Everything you've been paid so far has its tax set aside.${yearLine}</p></div>`;
+  }
+}
+
+/** Calculator link prefilled with this pot's numbers. */
+function calcQuery(r: PotRecords): string {
+  const q = new URLSearchParams({ income: String(r.plan.grossNgn) });
+  for (const l of r.plan.lines) q.set(l.key, String(l.enteredNgn));
+  return esc(q.toString());
+}
+
 export function potPage(r: PotRecords, justCreated: boolean): string {
   const { pot, year } = r;
   const pct = Math.min(100, Math.round(year.progress * 100));
@@ -137,7 +206,8 @@ export function potPage(r: PotRecords, justCreated: boolean): string {
     r.verifiedPerson
       ? `This income stream: ${naira(pot.projectedIncomeNgn)} a year. Self-verified person with ${r.verifiedPerson.agents} agent${r.verifiedPerson.agents === 1 ? "" : "s"}, combined projected income ${naira(r.rateIncomeNgn)}`
       : `Projected income ${naira(pot.projectedIncomeNgn)} a year`
-  } → TaxPot saves <b>${r.ratePct.toFixed(1)}%</b> of each payment${taxFree ? " (inside the ₦800,000 tax-free band, so nothing is held back)" : ""}.</p>
+  }${r.plan.deductionsNgn > 0 ? `, less ${naira(r.plan.deductionsNgn)} in deductions` : ""} → TaxPot saves <b>${r.ratePct.toFixed(1)}%</b> of each payment${taxFree ? " (inside the ₦800,000 tax-free band, so nothing is held back)" : ""}.</p>
+${trackCard(r)}
 ${
   r.verifiedPerson
     ? `<div class="card"><h2>One tax year per person</h2><p style="margin:0 0 8px">This pot was created by a <b>Self Agent ID</b>-verified agent. Every agent the same person registers shares one ledger, so the ₦800,000 tax-free band is used once, on their combined income.</p><table><thead><tr><th>Self agent</th><th>Income stream</th><th>Pot</th></tr></thead><tbody>${r.verifiedPerson.streams
@@ -158,14 +228,12 @@ ${
 <div class="card"><h2>Your 2026 tax year</h2>
 ${
   year.projectedTaxNgn > 0
-    ? `<p style="margin:0">Estimated tax on ${naira(year.projectedIncomeNgn)}: <b>${naira(year.projectedTaxNgn)}</b>. Saved so far: <b>${naira(year.savedNgn)}</b> (${pct}%).</p><div class="bar"><i style="width:${pct}%"></i></div>`
-    : `<p style="margin:0">At this projected income no tax is due, so nothing is held back.</p>`
+    ? `<p style="margin:0">Estimated tax for 2026: <b>${naira(year.projectedTaxNgn)}</b>. Saved so far: <b>${naira(year.savedNgn)}</b> (${pct}%).</p><div class="bar"><i style="width:${pct}%"></i></div>`
+    : `<p style="margin:0">At this income, after deductions, no tax is due, so nothing is held back.</p>`
 }
-${
-  year.receivedNgn !== null
-    ? `<p class="muted" style="margin:8px 0 0">Received so far ≈ ${naira(year.receivedNgn)} at your latest rate of ${naira(r.ngnPerUsd!)}/$. If the year ended today, estimated tax on that would be ${naira(year.taxOnReceivedNgn!)}; you've saved ${naira(year.savedNgn)}. The first ₦800,000 is tax-free, so early in the year you'll usually be ahead.</p>`
-    : `<p class="muted" style="margin:8px 0 0">Small tax shares are held until they reach $1.20, then converted to cNGN in one go.</p>`
-}
+<p class="muted" style="margin:8px 0 0">Small tax shares are held until they reach $1.20, then converted to cNGN in one go. Saved includes tax waiting to convert.</p>
+<details><summary>How your rate is worked out</summary>${estimateTables(r.plan)}
+<p class="muted" style="font-size:13px;margin:10px 0 0">${r.plan.personal ? "Income and deductions are this person's, across all their Self-verified agents. " : ""}TaxPot saves ${r.ratePct.toFixed(1)}% of each payment: ${naira(r.plan.annualTaxNgn)} ÷ ${naira(r.plan.grossNgn)}. <a href="/calculator?${calcQuery(r)}">Try other numbers in the calculator</a>.</p></details>
 </div>
 <div class="card"><h2>Payments</h2>
 ${
@@ -196,3 +264,35 @@ export function messagePage(title: string, msg: string): string {
 
 /** Exposed for tests: the rate the setup page promises for an income. */
 export const promisedRatePct = (income: number) => effectiveRate(income) * 100;
+
+/** Free public tax calculator: band-by-band 2026 tax after deductions. */
+export function calculatorPage(values: FormValues, result: TaxEstimate | null, error?: string): string {
+  const startQuery = new URLSearchParams();
+  if (values.income) startQuery.set("income", values.income);
+  for (const f of DEDUCTION_FIELDS) if (values[f.key]) startQuery.set(f.key, values[f.key]!);
+  const monthly = result ? result.annualTaxNgn / 12 : 0;
+  return layout(
+    "Nigeria 2026 income tax calculator · TaxPot",
+    `<h1>How much tax will you pay in 2026?</h1>
+<p class="lede">Free calculator for the Nigeria Tax Act 2025: enter your yearly income and any deductions, and see your tax band by band. No sign-up, no wallet.</p>
+<div class="card">
+${error ? `<div class="err">${esc(error)}</div>` : ""}
+<form method="get" action="/calculator">
+<label for="income">Yearly income in naira <small>(before tax; for freelancers, what clients pay you)</small></label>
+<input id="income" name="income" inputmode="numeric" required value="${esc(values.income)}" placeholder="5000000">
+${deductionInputs(values, DEDUCTION_FIELDS.some((f) => values[f.key]))}
+<button type="submit">Work out my tax</button>
+</form></div>
+${
+  result
+    ? `<div class="track ok"><h2>${result.annualTaxNgn > 0 ? `Your 2026 tax: ${naira(result.annualTaxNgn)}` : "No tax due"}</h2><p style="margin:0">${
+        result.annualTaxNgn > 0
+          ? `That's ${(result.rateOnGross * 100).toFixed(1)}% of your income, or about ${naira(monthly)} a month. TaxPot would save ${(result.rateOnGross * 100).toFixed(1)}% of every payment for you, in naira, the moment you're paid.`
+          : "After deductions your income is inside the ₦800,000 tax-free band."
+      }</p><a class="cta" href="/?${esc(startQuery.toString())}">Start your TaxPot</a></div>
+<div class="card"><h2>Your income after deductions</h2>${estimateTables(result)}</div>`
+    : ""
+}
+<div class="notice"><p><b>Estimates only, not tax advice.</b> Bands and deductions follow the Nigeria Tax Act 2025 (effective 1 January 2026): 0% on the first ₦800,000 of chargeable income, then 15%, 18%, 21%, 23% and 25%. Rent relief is 20% of rent paid, up to ₦500,000. Work expenses count only for non-salary income and must be wholly for earning it. Keep documents for every deduction.</p></div>`,
+  );
+}

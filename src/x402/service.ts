@@ -16,8 +16,7 @@ import { LimitError, LIMITS, precheck, saveMyTax, type VerifiedCaller } from "..
 import { PotInputError, type PotInput } from "../pots.js";
 import type { Store } from "../store.js";
 import { TOKENS } from "../lib/config.js";
-import { effectiveRate } from "../tax/nigeria2026.js";
-import { rateIncomeNgn } from "../people.js";
+import { taxPlan } from "../plan.js";
 
 export const SAVE_MY_TAX_PATH = "/x402/save-my-tax";
 /** $0.01 in USD₮ atomic units (6 decimals). */
@@ -123,7 +122,8 @@ export function createX402App(deps: X402Deps): Hono<{ Variables: Vars }> {
   // 4: serve.
   app.post(SAVE_MY_TAX_PATH, (c) => {
     const { pot, person, created } = saveMyTax(deps.store, c.get("caller"), c.get("input"), deps.derive, now());
-    const income = rateIncomeNgn(deps.store.state, pot);
+    const plan = taxPlan(deps.store.state, pot);
+    const income = plan.grossNgn;
     return c.json(
       {
         potId: pot.id,
@@ -135,7 +135,7 @@ export function createX402App(deps: X402Deps): Hono<{ Variables: Vars }> {
         person: {
           agents: person.streams.length,
           combinedIncomeNgn: income,
-          ratePct: Number((effectiveRate(income) * 100).toFixed(2)),
+          ratePct: Number((plan.rateOnGross * 100).toFixed(2)),
           callsLast24h: person.calls.length,
           limits: LIMITS,
         },

@@ -10,8 +10,8 @@
  * Everything runs sequentially, so no two agent-wallet transactions are ever in flight together.
  */
 import type { Address, Hex } from "viem";
-import { CONVERT_THRESHOLD_USDT, splitPayment } from "../tax/nigeria2026.js";
-import { rateIncomeNgn } from "../people.js";
+import { CONVERT_THRESHOLD_USDT } from "../tax/nigeria2026.js";
+import { groupTotals, taxPlan, taxShareWithCatchUp } from "../plan.js";
 import { add, type Conversion, type Pot, type Store, type Sweep } from "../store.js";
 import type { Ops } from "./ops.js";
 
@@ -78,7 +78,11 @@ export class Engine {
     if (balance < MIN_SWEEP_USDT + SWEEP_GAS_RESERVE_USDT) return;
 
     const swept = balance - SWEEP_GAS_RESERVE_USDT;
-    const split = splitPayment(swept, rateIncomeNgn(this.store.state, pot));
+    // The plan (income − deductions, per person when Self-verified) sets the rate; catch-up corrects past under- or over-saving.
+    const plan = taxPlan(this.store.state, pot);
+    const before = groupTotals(plan);
+    const taxShareUsdt = taxShareWithCatchUp(swept, plan.ratePpm, before.receivedUsdt, before.savedUsdt);
+    const split = { taxShareUsdt, forwardUsdt: swept - taxShareUsdt };
     const now = new Date(this.now()).toISOString();
     const sweep: Sweep = {
       id: this.store.newId("sw"),

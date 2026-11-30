@@ -1,7 +1,8 @@
 /**
  * TaxPot's web server: setup page, per-pot records, JSON API and health. Node's http module only.
  *
- *   GET  /               setup page
+ *   GET  /               setup page (fields can be prefilled from the query string, e.g. from the calculator)
+ *   GET  /calculator     free public 2026 tax calculator (query: income + deductions)
  *   POST /pots           create a pot from the form, then redirect to its records page
  *   GET  /pot/:id        records page
  *   POST /api/pots       create a pot (JSON)
@@ -15,7 +16,9 @@ import { getRequestListener } from "@hono/node-server";
 import type { Address } from "viem";
 import { createPot, PotInputError, type PotInput } from "../pots.js";
 import type { Pot, Store } from "../store.js";
-import { homePage, messagePage, notFoundPage, potPage, type FormValues } from "./html.js";
+import { calculatorPage, homePage, messagePage, notFoundPage, potPage, type FormValues } from "./html.js";
+import { DEDUCTION_FIELDS, DeductionInputError, estimate, parseDeductions } from "../tax/deductions.js";
+import { MAX_INCOME_NGN } from "../pots.js";
 import { potRecords } from "./records.js";
 
 export interface AgentStatus {
@@ -87,6 +90,16 @@ function clientIp(req: IncomingMessage): string {
   return first || req.socket.remoteAddress || "unknown";
 }
 
+/** Form values from a query string (only known fields, length-limited). */
+function formFromQuery(q: URLSearchParams): FormValues {
+  const out: Record<string, string> = {};
+  for (const k of ["label", "income", "main", "tax", ...DEDUCTION_FIELDS.map((f) => f.key)]) {
+    const v = q.get(k);
+    if (v) out[k] = v.slice(0, 64);
+  }
+  return out as FormValues;
+}
+
 export function createHandler(deps: WebDeps) {
   const maxPots = deps.maxPots ?? 300;
   const perHour = deps.createsPerHour ?? 5;
@@ -129,7 +142,22 @@ export function createHandler(deps: WebDeps) {
         return json(res, 404, { error: "Not found" });
       }
 
-      if (method === "GET" && path === "/") return html(res, 200, homePage());
+      if (method === "GET" && path === "/") return html(res, 200, homePage(formFromQuery(url.searchParams)));
+
+      if (method === "GET" && path === "/calculator") {
+        const values = formFromQuery(url.searchParams);
+        if (!values.income) return html(res, 200, calculatorPage(values, null));
+        const income = Number(values.income.replace(/[_,\s₦]/g, ""));
+        if (!Number.isFinite(income) || income < 0 || income > MAX_INCOME_NGN) {
+          return html(res, 400, calculatorPage(values, null, "Enter your yearly income as a whole number of naira, e.g. 5000000."));
+        }
+        try {
+          return html(res, 200, calculatorPage(values, estimate(income, parseDeductions(values))));
+        } catch (e) {
+          if (e instanceof DeductionInputError) return html(res, 400, calculatorPage(values, null, e.message));
+          throw e;
+        }
+      }
 
       if (method === "GET" && path === "/health") {
         return json(res, 200, { ok: true, pots: deps.store.state.pots.length, ...deps.status() });
@@ -142,7 +170,7 @@ export function createHandler(deps: WebDeps) {
 
       if (method === "POST" && path === "/pots") {
         const form = Object.fromEntries(new URLSearchParams(await readBody(req))) as FormValues;
-        const input = { label: form.label ?? "", income: form.income ?? "", main: form.main ?? "", tax: form.tax ?? "" };
+        const input = { label: form.label ?? "", income: form.income ?? "", main: form.main ?? "", tax: form.tax ?? "", deductions: form };
         const r = tryCreate(input, clientIp(req));
         if ("error" in r) return html(res, r.code, homePage(form, r.error));
         res.writeHead(303, { Location: `/pot/${r.pot.id}?new=1`, ...SECURITY_HEADERS });
@@ -157,7 +185,7 @@ export function createHandler(deps: WebDeps) {
           if (e instanceof TooLarge) throw e;
           return json(res, 400, { error: "Body must be JSON: {label, income, main, tax}" });
         }
-        const input = { label: body.label ?? "", income: body.income ?? "", main: body.main ?? "", tax: body.tax ?? "" };
+        const input = { label: body.label ?? "", income: body.income ?? "", main: body.main ?? "", tax: body.tax ?? "", deductions: body.deductions };
         const r = tryCreate(input, clientIp(req));
         if ("error" in r) return json(res, r.code, { error: r.error });
         const { id, depositAddress, mainWallet, taxWallet, projectedIncomeNgn } = r.pot;

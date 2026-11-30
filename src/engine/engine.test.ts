@@ -346,3 +346,33 @@ test("reconcile: an old 'resumed' payment that did happen is found on-chain, not
   assert.equal(c.status, "done");
   assert.equal(pot.totals.cngnSaved, c.cngnOut);
 });
+
+// ---------- M5: deductions and catch-up in the split ----------
+
+test("deductions lower the share saved from each payment", async () => {
+  const { ops, engine, pot } = setup();
+  pot.deductions = { rentPaidNgn: 1_500_000, pensionNgn: 400_000 }; // 11.28%
+  pay(ops, 15_000_000n);
+  await engine.tick();
+  const swept = 15_000_000n - SWEEP_GAS_RESERVE_USDT;
+  assert.equal(BigInt(pot.totals.taxUsdt), (swept * 112_800n) / 1_000_000n);
+  assert.equal(ops.usdt.get(MAIN), swept - (swept * 112_800n) / 1_000_000n);
+});
+
+test("plan raised mid-year: the next payment catches up, capped at 1.5x", async () => {
+  const { ops, engine, pot, clock, store } = setup();
+  pay(ops, 15_000_000n);
+  await engine.tick(); // saved at 13.8%
+  pot.projectedIncomeNgn = 15_000_000; // now 17.2%
+  clock.advance(60_000);
+  pay(ops, 15_000_000n);
+  await engine.tick();
+  const [s1, s2] = store.state.sweeps.map((x) => BigInt(x.sweptUsdt));
+  const first = (s1 * 138_000n) / 1_000_000n;
+  const target = ((s1 + s2) * 172_000n) / 1_000_000n;
+  const normal = (s2 * 172_000n) / 1_000_000n;
+  const cap = (normal * 15n) / 10n;
+  const second = target - first < cap ? target - first : cap;
+  assert.equal(BigInt(pot.totals.taxUsdt), first + second);
+  assert.ok(second > normal, "caught up more than the normal share");
+});

@@ -122,6 +122,14 @@ npm run m3:demo -- --key-a .self/agent-a.key --key-b .self/agent-b.key --main 0x
 
 The host needs `X402_API_KEY` (from x402.celo.org). Without it the route answers 503 and the rest of TaxPot runs normally.
 
+## Deductions, "Am I on track?" and the tax calculator (M5)
+
+- **Deductions (Nigeria Tax Act 2025, s.30)** in [`src/tax/deductions.ts`](src/tax/deductions.ts) cover rent relief (20% of rent paid, capped at ₦500,000), pension, NHIS, NHF, life insurance or annuity premiums, interest on a home loan, and work expenses for non-salary income. Chargeable income is income minus deductions, and the 2026 bands apply to that. The share saved from each payment is tax ÷ gross income.
+- **One plan per pot or per person** in [`src/plan.ts`](src/plan.ts). Self-verified pots use the person's combined income and deductions.
+- **Catch-up.** Each payment's tax share brings total savings to *rate × everything received so far*. If the plan rises mid-year (higher income, fewer deductions, a second agent), later payments make up the gap, capped at 1.5× the normal share. If the user is ahead, TaxPot saves less until they're level. It never refunds.
+- **"Am I on track?"** sits at the top of every records page: on track, behind by ₦X or ahead by ₦X, plus the year's estimated tax against what's been saved.
+- **[Free tax calculator](https://taxpot-production.up.railway.app/calculator)** needs no login or wallet. It shows the band-by-band 2026 tax after deductions, with a "Start your TaxPot" link that pre-fills the setup form.
+
 ## Reliability: every step is proven on-chain
 
 Each money-moving step (sweep, forward, tax payment) records the current block before it sends. It counts as done only when its own transaction is mined, or a matching `Transfer` appears on-chain from that block on. A rejected send is retried and a pending one is waited for. Totals are only booked once a transfer is proven. On startup the agent re-checks any older record that was marked done without proof.

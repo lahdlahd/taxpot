@@ -156,7 +156,8 @@ describe("web: records", () => {
     const page = await (await fetch(`${base}/pot/pot_test1`)).text();
     assert.match(page, /\$10\.18/);
     assert.match(page, /2,024\.32 cNGN/);
-    assert.match(page, /Estimated tax on ₦5,000,000: <b>₦690,000<\/b>/);
+    assert.match(page, /Estimated tax for 2026: <b>₦690,000<\/b>/);
+    assert.match(page, /You're on track/);
     assert.match(page, /celoscan\.io\/tx\/0x8f5f80fd/);
     assert.match(page, /celoscan\.io\/tx\/0x8b309f85/);
     assert.doesNotMatch(page, /tx\/resumed/);
@@ -214,5 +215,53 @@ describe("store: deposit index floor", () => {
       delete process.env.DEPOSIT_INDEX_START;
     }
     assert.equal(new Store(null).state.nextDepositIndex, 0);
+  });
+});
+
+describe("web: calculator and deductions", () => {
+  it("shows the 2026 tax band by band, after rent relief and pension", async () => {
+    const res = await fetch(`${base}/calculator?income=5000000&rentPaidNgn=1500000&pensionNgn=400000`);
+    assert.equal(res.status, 200);
+    const page = await res.text();
+    // Chargeable = 5,000,000 − 300,000 rent relief − 400,000 pension = 4,300,000 → 330,000 + 18% × 1,300,000 = 564,000.
+    assert.match(page, /Your 2026 tax: ₦564,000/);
+    assert.match(page, /−₦300,000/);
+    assert.match(page, /Chargeable income<\/td><td class="num">₦4,300,000/);
+    assert.match(page, /11\.3% of your income/);
+    assert.match(page, /href="\/\?income=5000000&amp;rentPaidNgn=1500000&amp;pensionNgn=400000"/);
+  });
+
+  it("caps rent relief at ₦500,000", async () => {
+    const page = await (await fetch(`${base}/calculator?income=10000000&rentPaidNgn=4000000`)).text();
+    assert.match(page, /−₦500,000/);
+  });
+
+  it("works with no input and rejects nonsense", async () => {
+    assert.equal((await fetch(`${base}/calculator`)).status, 200);
+    assert.equal((await fetch(`${base}/calculator?income=abc`)).status, 400);
+    assert.equal((await fetch(`${base}/calculator?income=5000000&rentPaidNgn=-5`)).status, 400);
+  });
+
+  it("prefills the setup form from the calculator's link", async () => {
+    const page = await (await fetch(`${base}/?income=5000000&rentPaidNgn=1500000`)).text();
+    assert.match(page, /id="income" name="income"[^>]*value="5000000"/);
+    assert.match(page, /<details open>/);
+  });
+
+  it("creates a pot with deductions, and its rate reflects them", async () => {
+    const res = await form({ ...good, rentPaidNgn: "1,500,000", pensionNgn: "400000" });
+    assert.equal(res.status, 303);
+    const pot = store.state.pots[0];
+    assert.deepEqual(pot.deductions, { rentPaidNgn: 1_500_000, pensionNgn: 400_000 });
+    const page = await (await fetch(`${base}/pot/${pot.id}`)).text();
+    assert.match(page, /11\.3%/);
+    assert.match(page, /How your rate is worked out/);
+  });
+
+  it("rejects a bad deduction without creating a pot", async () => {
+    const res = await form({ ...good, workExpensesNgn: "lots" });
+    assert.equal(res.status, 400);
+    assert.match(await res.text(), /Work expenses: enter a whole number/);
+    assert.equal(store.state.pots.length, 0);
   });
 });

@@ -3,12 +3,15 @@
  */
 import { getAddress, isAddress, type Address } from "viem";
 import type { Pot, Store } from "./store.js";
+import { DeductionInputError, parseDeductions, type Deductions } from "./tax/deductions.js";
 
 export interface PotInput {
   label: string;
   income: string | number;
   main: string;
   tax: string;
+  /** Optional deductions (form fields or JSON object). */
+  deductions?: Record<string, unknown>;
 }
 
 /** Highest yearly income the form accepts (₦10 billion); anything above is almost certainly a typo. */
@@ -22,6 +25,7 @@ export interface ValidPot {
   income: number;
   main: Address;
   tax: Address;
+  deductions?: Deductions;
 }
 
 export function validatePotInput(input: PotInput): ValidPot {
@@ -41,7 +45,14 @@ export function validatePotInput(input: PotInput): ValidPot {
   if (!isAddress(main, { strict: false })) throw new PotInputError("Main wallet must be a Celo address starting 0x.");
   if (!isAddress(tax, { strict: false })) throw new PotInputError("Tax-pot wallet must be a Celo address starting 0x.");
   if (getAddress(main) === getAddress(tax)) throw new PotInputError("Use a separate tax-pot wallet, not your main wallet.");
-  return { label, income, main: getAddress(main), tax: getAddress(tax) };
+  let deductions: Deductions | undefined;
+  try {
+    deductions = parseDeductions(input.deductions);
+  } catch (e) {
+    if (e instanceof DeductionInputError) throw new PotInputError(e.message);
+    throw e;
+  }
+  return { label, income, main: getAddress(main), tax: getAddress(tax), deductions };
 }
 
 /**
@@ -67,6 +78,7 @@ export function createPot(store: Store, input: PotInput, derive: (index: number)
     depositIndex: index,
     depositAddress: deposit,
     personKey: null,
+    ...(v.deductions ? { deductions: v.deductions } : {}),
     pendingTaxUsdt: "0",
     totals: { sweptUsdt: "0", forwardedUsdt: "0", taxUsdt: "0", cngnSaved: "0" },
     createdAt: new Date().toISOString(),

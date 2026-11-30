@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { dirname, join } from "node:path";
 import type { Address, Hex } from "viem";
 import type { Person } from "./people.js";
+import type { Deductions } from "./tax/deductions.js";
 
 export type SweepStatus = "detected" | "sweeping" | "swept" | "forwarding" | "done" | "failed";
 export type ConversionStatus = "converting" | "converted" | "paying" | "done" | "no_quote" | "failed";
@@ -20,6 +21,8 @@ export interface Pot {
   depositAddress: Address;
   /** Self Agent ID human nullifier; pots with the same key share one tax year (M3). */
   personKey: string | null;
+  /** Deductions for this pot (Nigeria Tax Act 2025). Self-verified pots use the person's instead. */
+  deductions?: Deductions;
   /** Tax share waiting to be converted (below the $1.20 threshold or after a no-quote). */
   pendingTaxUsdt: string;
   totals: { sweptUsdt: string; forwardedUsdt: string; taxUsdt: string; cngnSaved: string };
