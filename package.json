@@ -22,7 +22,7 @@
     "pot:create": "tsx scripts/pot-create.ts",
     "pot:list": "tsx scripts/pot-list.ts",
     "erc8004:register": "tsx scripts/erc8004-register.ts",
-    "start": "tsx src/main.ts",
+    "start": "node --import tsx src/main.ts",
     "m3:demo": "tsx scripts/m3-demo.ts"
   },
   "dependencies": {

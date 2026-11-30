@@ -1,6 +1,7 @@
 /**
  * TaxPot: one process runs the split agent and the web pages, sharing one state file.
- * Local: npm run agent   Hosted: npm start   (same thing; Ctrl+C or SIGTERM stops after the current step)
+ * Local: npm run agent   Hosted: node --import tsx src/main.ts (railway.json; started without npm so SIGTERM
+ * reaches this process). Ctrl+C or SIGTERM stops after the current step; Railway allows 60 s (drainingSeconds).
  */
 import { formatUnits } from "viem";
 import { Engine } from "./engine/engine.js";
@@ -52,6 +53,10 @@ const server = startWeb(
 log(`TaxPot agent ${ops.agentAddress} | tag ${tag} | block ${await publicClient.getBlockNumber()}`);
 log(`State: ${defaultStatePath()} | pots: ${store.state.pots.length} | next deposit index: ${store.state.nextDepositIndex}`);
 
+// Safety net: a stray rejected promise is logged, not fatal. Money steps are proven on-chain on the
+// next tick, so carrying on is safe; a truly broken process still exits via uncaughtException.
+process.on("unhandledRejection", (e) => log(`unhandled rejection (continuing): ${e instanceof Error ? e.stack ?? e.message : String(e)}`));
+
 let stopping = false;
 for (const sig of ["SIGINT", "SIGTERM"] as const) {
   process.on(sig, () => {
@@ -81,5 +86,6 @@ for (let n = 0; !stopping; n++) {
   status.lastTickAt = new Date().toISOString();
   for (let waited = 0; waited < POLL_MS && !stopping; waited += 500) await new Promise((r) => setTimeout(r, 500));
 }
+log("stopped cleanly");
 server.close();
 process.exit(0);
