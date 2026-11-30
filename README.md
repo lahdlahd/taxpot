@@ -122,6 +122,12 @@ npm run m3:demo -- --key-a .self/agent-a.key --key-b .self/agent-b.key --main 0x
 
 The host needs `X402_API_KEY` (from x402.celo.org). Without it the route answers 503 and the rest of TaxPot runs normally.
 
+## Reliability: every step is proven on-chain
+
+Each money-moving step (sweep, forward, tax payment) records the current block before it sends. It counts as done only when its own transaction is mined, or a matching `Transfer` appears on-chain from that block on. A rejected send is retried and a pending one is waited for. Totals are only booked once a transfer is proven. On startup the agent re-checks any older record that was marked done without proof.
+
+This replaced nonce comparisons after the first outside tester's run on 30 Nov. Celo's public RPC is served by several nodes, and one returned a stale nonce. The cNGN payment was rejected, and the old logic then read the moved-on nonce as "already sent". Regression tests in `src/engine/engine.test.ts` reproduce that case and others: pending, dropped, and payments that were or weren't actually sent.
+
 ## Requirements → evidence
 
 Filled in as each item is proven on mainnet.
@@ -129,7 +135,7 @@ Filled in as each item is proven on mainnet.
 | Requirement | Track | Evidence |
 | --- | --- | --- |
 | Tagged Textile FX conversion on mainnet, in a listed corridor (USD₮→cNGN), used in the product flow | Corridors | **In the product flow:** pot payment swap [0x8b30…856a](https://celoscan.io/tx/0x8b309f85d003d12a1a133df5cef96ba11c3866f2efe9533d1649411ab7b0856a), then cNGN paid to the tax pot [0x4afe…4ad1](https://celoscan.io/tx/0x4afe58854258ea5ea0dd3976bef0c8850c7f8ee0666d96063b6f99bed7604ad1). Earlier day-0 test: approval [0xe067…3a99](https://celoscan.io/tx/0xe067005a4e40eb9bab3d0633afb8597a7d4070dba13d22316d94a3658d773a99), swap [0x271d…bcf6](https://celoscan.io/tx/0x271d712b8793d3b35bb51917d07ada56f1cec202003baa9e633707a08229bcf6): 2 USD₮ → 2,877.13616 cNGN, Textile status `filled`, tag `celo_64f0d24acbf8`, gas paid in USD₮ (CIP-64) |
-| Local-stablecoin payment reaches a recipient outside the team | Corridors | Mechanism proven (cNGN to a tax-pot wallet, above); _pending: first tester outside the team_ |
+| Local-stablecoin payment reaches a recipient outside the team | Corridors | **First outside tester, 30 Nov** ([records](https://taxpot-production.up.railway.app/pot/pot_mx3ikmcq4xaj), ₦5m projected income): paid 10.1 USD₮ from their own wallet ([0xbfdf…19b3](https://celoscan.io/tx/0xbfdff4c3655c512471d8a98d8446808e8e9ed2a643c4010c370fed656b5619b3)) → swept ([0xeab0…8b1d](https://celoscan.io/tx/0xeab009f7d0edc80077ecee7550d186af9d10f63878414c1dc9fa869949518b1d)) → 8.68896 USD₮ forwarded to them ([0x399f…2494](https://celoscan.io/tx/0x399f583e341d2a464d30ef227e9ecd1d95bfa5b5886e317d625122c20da92494)) → Textile swap 1.39104 USD₮ → 2,011.629235 cNGN ([0xf2ac…f990](https://celoscan.io/tx/0xf2ac7d22333c1c7bb118ae3bfa6ff13cbc99e24b3d4c1aa5a7a6d4dca2f1f990)) → **cNGN paid to the tester's own tax-pot wallet** ([0x7ce1…1212](https://celoscan.io/tx/0x7ce12ef287bb1c6cf737280e25a14ed0597db4c9273ab9319af3849928b11212)). The tester's run exposed a bug (a stale RPC nonce made the cNGN payment look sent when it wasn't); fixed in `3bdb19a`, after which the agent delivered the cNGN itself. See *Reliability* below |
 | ERC-8004 identity | All | Agent **#10160** on the Identity Registry `0x8004…a432`, owned by the agent wallet; registration [0x54f6…a1f9](https://celoscan.io/tx/0x54f6be41888041abdedc3f7cc4337c5bac76dee2549e7f93b654b0e7f2a7a1f9) (tagged, gas in USD₮); card [`public/agent.json`](public/agent.json) lists it under `registrations` |
 | Attribution tag on every counted transaction | All | Tag `celo_64f0d24acbf8`, added by `withAttribution` in `src/lib/chain.ts`; both day-0 transactions decode to it |
 | x402 PayTo address registered on Loops House | All | PayTo is the agent wallet `0x4279…68F7`, which is the Loops House agent wallet on file (playground shows tag seen on-chain and ERC-8004 registered); agent card sets `x402Support: true` with the endpoint |
