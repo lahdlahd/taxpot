@@ -11,6 +11,7 @@ import { agentPrivateKey, attributionTag, depositMnemonic, requireMainnetConfirm
 import { defaultStatePath, Store } from "./store.js";
 import { honoListener, startWeb, type AgentStatus } from "./web/server.js";
 import { createX402App } from "./x402/service.js";
+import { Auth } from "./auth.js";
 import { livePayment, liveVerifier } from "./x402/live.js";
 
 const POLL_MS = Number(process.env.POLL_MS ?? 10_000);
@@ -38,11 +39,20 @@ const status: AgentStatus = {
 const derive = (i: number) => deriveDeposit(mnemonic, i).address;
 const x402App = createX402App({ store, derive, verifier: liveVerifier(), payment: livePayment(ops.agentAddress) });
 
+// Wallet sign-in needs SESSION_SECRET (32+ random characters, set by the operator). Signatures are checked
+// with the chain, so smart-contract wallets (ERC-1271) work as well as ordinary ones.
+const secret = (process.env.SESSION_SECRET ?? "").trim();
+const auth = secret
+  ? new Auth(secret, (address, message, signature) => publicClient.verifyMessage({ address, message, signature }))
+  : null;
+if (!auth) log("SESSION_SECRET not set: wallet sign-in is off (records links still work).");
+
 const server = startWeb(
   {
     store,
     derive,
     x402: honoListener(x402App.fetch),
+    auth,
     status: () => status,
     maxPots: Number(process.env.MAX_POTS ?? 300),
     createsPerHour: Number(process.env.CREATES_PER_HOUR ?? 5),

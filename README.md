@@ -122,6 +122,14 @@ npm run m3:demo -- --key-a .self/agent-a.key --key-b .self/agent-b.key --main 0x
 
 The host needs `X402_API_KEY` (from x402.celo.org). Without it the route answers 503 and the rest of TaxPot runs normally.
 
+## Wallet sign-in and "My pots" (M6)
+
+- **Sign in with the wallet that receives your payments** (Sign-In with Ethereum, [`src/auth.ts`](src/auth.ts)). The server issues a message bound to this site and Celo, with a one-time code that expires in 5 minutes. The wallet signs it with `personal_sign`: free, no transaction. The signature is checked with the chain, so smart-contract wallets work too, and a signed HttpOnly cookie keeps the user signed in for 30 days. No passwords, no email, no outside service.
+- **The account is the wallet.** Every pot whose main wallet is the signed-in address shows under **My pots** ([`src/account.ts`](src/account.ts)), so pots made earlier with only a link are claimed automatically, on any device.
+- **Owners update income and deductions** from the dashboard. The rate and the on-track status update at once, and catch-up handles the difference. Wallets can't be changed there, so a stolen session can't redirect money.
+- Records links stay public and read-only, for an accountant or judges.
+- Pages allow only TaxPot's own script (`script-src 'self'`), session POSTs check the request's origin, and cookies are `SameSite=Lax`.
+
 ## Deductions, "Am I on track?" and the tax calculator (M5)
 
 - **Deductions (Nigeria Tax Act 2025, s.30)** in [`src/tax/deductions.ts`](src/tax/deductions.ts) cover rent relief (20% of rent paid, capped at ₦500,000), pension, NHIS, NHF, life insurance or annuity premiums, interest on a home loan, and work expenses for non-salary income. Chargeable income is income minus deductions, and the 2026 bands apply to that. The share saved from each payment is tax ÷ gross income.

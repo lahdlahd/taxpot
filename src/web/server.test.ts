@@ -5,6 +5,9 @@ import { after, before, beforeEach, describe, it } from "node:test";
 import { getAddress, type Address } from "viem";
 import { Store } from "../store.js";
 import { createHandler, type AgentStatus } from "./server.js";
+import { Auth } from "../auth.js";
+import { verifyMessage } from "viem";
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 
 const MAIN = "0xa0ff0b3d5b4bf96ac285510775a93a7df5524b9d";
 const TAX = "0x8384d60cda57f68bd24c62717d0ff976d7e32b98";
@@ -22,9 +25,9 @@ let store: Store;
 let server: Server;
 let base: string;
 let handler: ReturnType<typeof createHandler>;
-function fresh(maxPots = 300, createsPerHour = 5) {
+function fresh(maxPots = 300, createsPerHour = 5, auth: Auth | null = null) {
   store = new Store(null);
-  handler = createHandler({ store, derive: fakeDeposit, status: () => status, maxPots, createsPerHour });
+  handler = createHandler({ store, derive: fakeDeposit, status: () => status, maxPots, createsPerHour, auth });
 }
 
 function form(fields: Record<string, string>, ip = "1.1.1.1") {
@@ -263,5 +266,94 @@ describe("web: calculator and deductions", () => {
     assert.equal(res.status, 400);
     assert.match(await res.text(), /Work expenses: enter a whole number/);
     assert.equal(store.state.pots.length, 0);
+  });
+});
+
+describe("web: wallet sign-in and My pots", () => {
+  const owner = privateKeyToAccount(generatePrivateKey());
+  const stranger = privateKeyToAccount(generatePrivateKey());
+  const auth = () => new Auth("s".repeat(40), (address, message, signature) => verifyMessage({ address, message, signature }));
+
+  async function signIn(account = owner): Promise<string> {
+    const host = new URL(base).host;
+    const c = await fetch(`${base}/auth/challenge`, { method: "POST", headers: { "content-type": "application/json", origin: base }, body: JSON.stringify({ address: account.address }) });
+    assert.equal(c.status, 200);
+    const { message } = await c.json();
+    assert.match(message, new RegExp(`^${host.replace(".", "\\.")} wants you to sign in`));
+    const v = await fetch(`${base}/auth/verify`, { method: "POST", headers: { "content-type": "application/json", origin: base }, body: JSON.stringify({ message, signature: await account.signMessage({ message }) }) });
+    assert.equal(v.status, 200);
+    const cookie = v.headers.get("set-cookie")!;
+    assert.match(cookie, /HttpOnly; SameSite=Lax/);
+    return cookie.split(";")[0];
+  }
+
+  async function makePot(main: string, label: string) {
+    const res = await form({ ...good, main, label }, `9.9.9.${label.length}`);
+    assert.equal(res.status, 303);
+    return store.state.pots.find((p) => p.label === label)!;
+  }
+
+  it("is off without SESSION_SECRET: the page says so and the API refuses", async () => {
+    assert.match(await (await fetch(`${base}/signin`)).text(), /isn't switched on/);
+    const r = await fetch(`${base}/auth/challenge`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+    assert.equal(r.status, 503);
+  });
+
+  it("serves the sign-in page with only its own script allowed", async () => {
+    fresh(300, 5, auth());
+    const res = await fetch(`${base}/signin`);
+    assert.match(await res.text(), /<script src="\/static\/signin\.js"><\/script>/);
+    assert.match(res.headers.get("content-security-policy")!, /script-src 'self'/);
+    assert.equal((await fetch(`${base}/static/signin.js`)).status, 200);
+  });
+
+  it("signs in and shows every pot paid to the wallet, including ones made with just a link", async () => {
+    fresh(300, 5, auth());
+    const mine = await makePot(owner.address, "Mine");
+    await makePot(stranger.address, "Theirs");
+    assert.equal((await fetch(`${base}/dashboard`, { redirect: "manual" })).headers.get("location"), "/signin");
+    const cookie = await signIn();
+    const page = await (await fetch(`${base}/dashboard`, { headers: { cookie } })).text();
+    assert.match(page, /Mine/);
+    assert.doesNotMatch(page, /Theirs/);
+    assert.match(page, new RegExp(owner.address));
+    const records = await (await fetch(`${base}/pot/${mine.id}`, { headers: { cookie } })).text();
+    assert.match(records, /Update income and deductions/);
+  });
+
+  it("lets the owner update income and deductions; the rate follows", async () => {
+    fresh(300, 5, auth());
+    const mine = await makePot(owner.address, "Mine");
+    const cookie = await signIn();
+    const res = await fetch(`${base}/dashboard/pots/${mine.id}`, {
+      method: "POST",
+      redirect: "manual",
+      headers: { cookie, origin: base, "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ income: "5000000", rentPaidNgn: "1500000", pensionNgn: "400000" }).toString(),
+    });
+    assert.equal(res.status, 303);
+    assert.equal(mine.projectedIncomeNgn, 5_000_000);
+    assert.deepEqual(mine.deductions, { rentPaidNgn: 1_500_000, pensionNgn: 400_000 });
+    const page = await (await fetch(`${base}/pot/${mine.id}`)).text();
+    assert.match(page, /11\.3%/);
+  });
+
+  it("refuses edits from someone else, from another site, or with bad input", async () => {
+    fresh(300, 5, auth());
+    const mine = await makePot(owner.address, "Mine");
+    const theirCookie = await signIn(stranger);
+    const post = (cookie: string, origin: string, body: Record<string, string>) =>
+      fetch(`${base}/dashboard/pots/${mine.id}`, { method: "POST", redirect: "manual", headers: { cookie, origin, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(body).toString() });
+    assert.equal((await post(theirCookie, base, { income: "1" })).status, 404);
+    const myCookie = await signIn();
+    assert.equal((await post(myCookie, "https://evil.test", { income: "1" })).status, 403);
+    assert.equal((await post(myCookie, base, { income: "lots" })).status, 400);
+    assert.equal(mine.projectedIncomeNgn, 5_000_000);
+  });
+
+  it("signs out", async () => {
+    fresh(300, 5, auth());
+    const res = await fetch(`${base}/auth/signout`, { method: "POST", redirect: "manual", headers: { cookie: await signIn() } });
+    assert.match(res.headers.get("set-cookie")!, /Max-Age=0/);
   });
 });

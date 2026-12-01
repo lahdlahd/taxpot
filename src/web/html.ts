@@ -6,6 +6,7 @@ import { DEDUCTION_FIELDS, RENT_RELIEF_CAP_NGN, type Deductions, type TaxEstimat
 import { MIN_SWEEP_USDT, SWEEP_GAS_RESERVE_USDT } from "../engine/engine.js";
 import type { Conversion, Sweep } from "../store.js";
 import { usd, type PotRecords } from "./records.js";
+import type { TrackState } from "../plan.js";
 
 export const esc = (v: unknown) =>
   String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -57,13 +58,13 @@ details{margin-top:16px;border:1px solid var(--line);border-radius:10px;padding:
 @media(max-width:700px){.steps,.stats{grid-template-columns:1fr 1fr}h1{font-size:25px}}
 `;
 
-function layout(title: string, body: string): string {
+function layout(title: string, body: string, scripts: string[] = []): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(title)}</title><style>${CSS}</style></head><body><div class="wrap">
-<header><a class="brand" href="/">Tax<span>Pot</span></a><span><a href="/calculator">Tax calculator</a> · <a href="https://github.com/lahdlahd/taxpot" rel="noopener">Source</a></span></header>
+<header><a class="brand" href="/">Tax<span>Pot</span></a><span><a href="/calculator">Tax calculator</a> · <a href="/dashboard">My pots</a> · <a href="https://github.com/lahdlahd/taxpot" rel="noopener">Source</a></span></header>
 ${body}
 <footer>TaxPot runs on Celo mainnet. Payments are split by an agent; tax is converted to cNGN on Textile FX. Every transaction is public on <a href="${CELOSCAN}">Celoscan</a>.</footer>
-</div></body></html>`;
+</div>${scripts.map((src) => `<script src="${esc(src)}"></script>`).join("")}</body></html>`;
 }
 
 const NOTICES = `<div class="notice">
@@ -189,7 +190,7 @@ function calcQuery(r: PotRecords): string {
   return esc(q.toString());
 }
 
-export function potPage(r: PotRecords, justCreated: boolean): string {
+export function potPage(r: PotRecords, justCreated: boolean, owner = false): string {
   const { pot, year } = r;
   const pct = Math.min(100, Math.round(year.progress * 100));
   const created = justCreated
@@ -201,7 +202,7 @@ export function potPage(r: PotRecords, justCreated: boolean): string {
   return layout(
     `${pot.label} · TaxPot records`,
     `${created}
-<h1>${esc(pot.label)}</h1>
+<h1>${esc(pot.label)}</h1>${owner ? `<p style="margin:-4px 0 12px"><a href="/dashboard#${esc(pot.id)}">Update income and deductions</a></p>` : ""}
 <p class="lede">${
     r.verifiedPerson
       ? `This income stream: ${naira(pot.projectedIncomeNgn)} a year. Self-verified person with ${r.verifiedPerson.agents} agent${r.verifiedPerson.agents === 1 ? "" : "s"}, combined projected income ${naira(r.rateIncomeNgn)}`
@@ -294,5 +295,82 @@ ${
     : ""
 }
 <div class="notice"><p><b>Estimates only, not tax advice.</b> Bands and deductions follow the Nigeria Tax Act 2025 (effective 1 January 2026): 0% on the first ₦800,000 of chargeable income, then 15%, 18%, 21%, 23% and 25%. Rent relief is 20% of rent paid, up to ₦500,000. Work expenses count only for non-salary income and must be wholly for earning it. Keep documents for every deduction.</p></div>`,
+  );
+}
+
+/** Wallet sign-in. `enabled` is false when the host has no SESSION_SECRET. */
+export function signinPage(enabled: boolean, next = "/dashboard"): string {
+  return layout(
+    "Sign in · TaxPot",
+    `<h1>Sign in with your wallet</h1>
+<p class="lede">Use the wallet that receives your payments (your pot's main wallet). You'll see every pot paid to it, on any phone or computer.</p>
+<div class="card">
+${
+  enabled
+    ? `<button id="signin" type="button" data-next="${esc(next)}">Sign in with wallet</button>
+<p id="signin-msg" class="muted" style="margin:12px 0 0">Your wallet will ask you to sign a short message. It's free and sends no transaction.</p>`
+    : `<p class="err" style="margin:0">Sign-in isn't switched on for this site yet.</p>`
+}
+</div>
+<div class="notice"><p><b>On a phone?</b> Open this page inside MiniPay or the MetaMask app's browser. <b>On a computer?</b> Use the MetaMask browser extension.</p>
+<p><b>Lost your records link?</b> Signing in with the main wallet brings back every pot paid to it.</p></div>`,
+    enabled ? ["/static/signin.js"] : [],
+  );
+}
+
+export interface DashboardPot {
+  records: PotRecords;
+}
+
+const TRACK_PILL: Record<TrackState, [string, string]> = {
+  on_track: ["done", "On track"],
+  ahead: ["done", "Ahead"],
+  behind: ["wait", "Behind"],
+  no_tax: ["done", "No tax due"],
+  no_payments: ["", "No payments yet"],
+};
+
+function editForm(r: PotRecords): string {
+  const values: FormValues = { income: String(r.pot.projectedIncomeNgn) };
+  for (const l of r.plan.lines) values[l.key] = String(l.enteredNgn);
+  return `<details><summary>Update income and deductions</summary>
+<form method="post" action="/dashboard/pots/${esc(r.pot.id)}">
+<label for="income-${esc(r.pot.id)}">Projected yearly income in naira${r.plan.personal ? " <small>(this agent's income stream)</small>" : ""}</label>
+<input id="income-${esc(r.pot.id)}" name="income" inputmode="numeric" required value="${esc(values.income)}">
+${deductionInputs(values, true)}
+<p class="muted" style="font-size:13px;margin:10px 0 0">Changes apply to your next payments. If you've saved too little or too much so far, TaxPot catches up gradually. Wallets can't be changed here.</p>
+<button type="submit">Save changes</button>
+</form></details>`;
+}
+
+export function dashboardPage(address: string, pots: PotRecords[], notice?: { ok: boolean; text: string }): string {
+  const totalReceived = pots.reduce((s, r) => s + r.year.receivedUsd, 0);
+  const totalSaved = pots.reduce((s, r) => s + usd(r.pot.totals.cngnSaved), 0);
+  const cards = pots
+    .map((r) => {
+      const [cls, label] = TRACK_PILL[r.track.state];
+      return `<div class="card" id="${esc(r.pot.id)}">
+<h2 style="display:flex;justify-content:space-between;gap:10px"><span>${esc(r.pot.label)}</span><span class="pill ${cls}">${esc(label)}</span></h2>
+<p style="margin:0">Saves <b>${r.ratePct.toFixed(1)}%</b> of each payment · received ${dollars(r.year.receivedUsd)} · tax saved ${cngn(usd(r.pot.totals.cngnSaved))}${r.plan.deductionsNgn > 0 ? ` · deductions ${naira(r.plan.deductionsNgn)}` : ""}</p>
+<p class="muted" style="margin:6px 0 0">Deposit <span class="mono">${esc(r.pot.depositAddress)}</span> · <a href="/pot/${esc(r.pot.id)}">Records</a></p>
+${editForm(r)}
+</div>`;
+    })
+    .join("");
+  return layout(
+    "My pots · TaxPot",
+    `<h1>My pots</h1>
+<p class="lede">Signed in as <span class="mono">${esc(address)}</span>. Every pot paid to this wallet is here.</p>
+${notice ? `<div class="${notice.ok ? "ok" : "err"}" style="margin-bottom:18px">${esc(notice.text)}</div>` : ""}
+${
+  pots.length
+    ? `<div class="stats" style="grid-template-columns:repeat(3,1fr)">
+<div class="stat"><div class="k">Pots</div><div class="v">${pots.length}</div></div>
+<div class="stat"><div class="k">Received</div><div class="v">${dollars(totalReceived)}</div></div>
+<div class="stat"><div class="k">Tax saved</div><div class="v">${cngn(totalSaved)}</div></div></div>${cards}`
+    : `<div class="card"><p style="margin:0">No pots pay this wallet yet.</p></div>`
+}
+<p><a class="cta" href="/?main=${esc(address)}">Create a new pot</a></p>
+<form method="post" action="/auth/signout"><button type="submit" style="background:#5b6b63">Sign out</button></form>`,
   );
 }

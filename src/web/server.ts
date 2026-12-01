@@ -7,6 +7,8 @@
  *   GET  /pot/:id        records page
  *   POST /api/pots       create a pot (JSON)
  *   GET  /api/pots/:id   records (JSON)
+ *   GET  /signin         wallet sign-in (SIWE); POST /auth/challenge, /auth/verify, /auth/signout
+ *   GET  /dashboard      the signed-in wallet's pots; POST /dashboard/pots/:id edits income and deductions
  *   GET  /health         agent status (JSON)
  *   GET  /agent.json     ERC-8004 registration card
  */
@@ -16,7 +18,9 @@ import { getRequestListener } from "@hono/node-server";
 import type { Address } from "viem";
 import { createPot, PotInputError, type PotInput } from "../pots.js";
 import type { Pot, Store } from "../store.js";
-import { calculatorPage, homePage, messagePage, notFoundPage, potPage, type FormValues } from "./html.js";
+import { calculatorPage, dashboardPage, homePage, messagePage, notFoundPage, potPage, signinPage, type FormValues } from "./html.js";
+import { Auth, AuthError, clearCookieHeader, sessionCookieHeader } from "../auth.js";
+import { editPlan, ownsPot, potsOwnedBy } from "../account.js";
 import { DEDUCTION_FIELDS, DeductionInputError, estimate, parseDeductions } from "../tax/deductions.js";
 import { MAX_INCOME_NGN } from "../pots.js";
 import { potRecords } from "./records.js";
@@ -41,6 +45,8 @@ export interface WebDeps {
   now?: () => number;
   /** Handles /x402/* (the paid save-my-tax service); answers 404 there when absent. */
   x402?: (req: IncomingMessage, res: ServerResponse) => unknown;
+  /** Wallet sign-in; null/absent when SESSION_SECRET isn't set (sign-in pages say so). */
+  auth?: Auth | null;
 }
 
 /** Adapts a Hono app (the x402 service) to Node's http handler. */
@@ -50,7 +56,8 @@ const MAX_BODY = 8 * 1024;
 const POT_ID = /^pot_[a-z0-9]{4,32}$/;
 
 const SECURITY_HEADERS = {
-  "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+  "Content-Security-Policy":
+    "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "no-referrer",
 };
@@ -90,10 +97,30 @@ function clientIp(req: IncomingMessage): string {
   return first || req.socket.remoteAddress || "unknown";
 }
 
+const SIGNIN_JS = (() => {
+  let js: string | null = null;
+  return () => (js ??= readFileSync(new URL("../../public/static/signin.js", import.meta.url), "utf8"));
+})();
+
+/** Host and scheme as the browser sees them (Railway terminates TLS and sets X-Forwarded-Proto). */
+function origin(req: IncomingMessage): { host: string; scheme: "http" | "https" } {
+  const host = String(req.headers["x-forwarded-host"] ?? req.headers.host ?? "localhost").split(",")[0].trim();
+  const proto = String(req.headers["x-forwarded-proto"] ?? "").split(",")[0].trim();
+  return { host, scheme: proto === "https" ? "https" : "http" };
+}
+
+/** Rejects cross-site POSTs to session endpoints (on top of SameSite=Lax cookies). */
+function sameOrigin(req: IncomingMessage): boolean {
+  const o = req.headers.origin;
+  if (!o) return true; // non-browser clients and older browsers; the cookie is still SameSite=Lax
+  const { host, scheme } = origin(req);
+  return o === `${scheme}://${host}`;
+}
+
 /** Form values from a query string (only known fields, length-limited). */
 function formFromQuery(q: URLSearchParams): FormValues {
   const out: Record<string, string> = {};
-  for (const k of ["label", "income", "main", "tax", ...DEDUCTION_FIELDS.map((f) => f.key)]) {
+  for (const k of ["label", "income", "main", "tax", ...DEDUCTION_FIELDS.map((f) => f.key)] as const) {
     const v = q.get(k);
     if (v) out[k] = v.slice(0, 64);
   }
@@ -131,6 +158,22 @@ export function createHandler(deps: WebDeps) {
     }
   }
 
+  const challenges = new Map<string, number[]>();
+  function allowChallenge(ip: string): boolean {
+    const recent = (challenges.get(ip) ?? []).filter((t) => now() - t < 10 * 60_000);
+    if (recent.length >= 30) return false;
+    recent.push(now());
+    challenges.set(ip, recent);
+    return true;
+  }
+  const auth = deps.auth ?? null;
+  const signedIn = (req: IncomingMessage) => (auth ? auth.read(req.headers.cookie) : null);
+
+  function dashboard(res: ServerResponse, address: Address, code: number, notice?: { ok: boolean; text: string }) {
+    const pots = potsOwnedBy(deps.store.state, address).map((p) => potRecords(deps.store.state, p.id)!);
+    return html(res, code, dashboardPage(address, pots, notice));
+  }
+
   return async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     try {
       const url = new URL(req.url ?? "/", "http://localhost");
@@ -157,6 +200,80 @@ export function createHandler(deps: WebDeps) {
           if (e instanceof DeductionInputError) return html(res, 400, calculatorPage(values, null, e.message));
           throw e;
         }
+      }
+
+      if (method === "GET" && path === "/static/signin.js") {
+        return send(res, 200, "text/javascript; charset=utf-8", SIGNIN_JS(), { "Cache-Control": "public, max-age=300" });
+      }
+
+      if (method === "GET" && path === "/signin") {
+        if (signedIn(req)) {
+          res.writeHead(303, { Location: "/dashboard", ...SECURITY_HEADERS });
+          return void res.end();
+        }
+        return html(res, 200, signinPage(!!auth));
+      }
+
+      if (method === "POST" && (path === "/auth/challenge" || path === "/auth/verify")) {
+        if (!auth) return json(res, 503, { error: "Sign-in isn't switched on for this site yet." });
+        if (!sameOrigin(req)) return json(res, 403, { error: "Cross-site request refused." });
+        let body: Record<string, unknown>;
+        try {
+          body = JSON.parse(await readBody(req));
+        } catch (e) {
+          if (e instanceof TooLarge) throw e;
+          return json(res, 400, { error: "Body must be JSON." });
+        }
+        const { host, scheme } = origin(req);
+        try {
+          if (path === "/auth/challenge") {
+            if (!allowChallenge(clientIp(req))) return json(res, 429, { error: "Too many sign-in attempts. Try again in a few minutes." });
+            return json(res, 200, { message: auth.challenge(String(body.address ?? ""), host, scheme) });
+          }
+          const address = await auth.login(String(body.message ?? ""), String(body.signature ?? ""), host);
+          return send(res, 200, "application/json; charset=utf-8", JSON.stringify({ ok: true, address, redirect: "/dashboard" }), {
+            "Set-Cookie": sessionCookieHeader(auth.session(address), scheme === "https"),
+          });
+        } catch (e) {
+          if (e instanceof AuthError) return json(res, 400, { error: e.message });
+          throw e;
+        }
+      }
+
+      if (method === "POST" && path === "/auth/signout") {
+        res.writeHead(303, { Location: "/", "Set-Cookie": clearCookieHeader(origin(req).scheme === "https"), ...SECURITY_HEADERS });
+        return void res.end();
+      }
+
+      if (method === "GET" && path === "/dashboard") {
+        const address = signedIn(req);
+        if (!address) {
+          res.writeHead(303, { Location: "/signin", ...SECURITY_HEADERS });
+          return void res.end();
+        }
+        const saved = url.searchParams.get("saved");
+        return dashboard(res, address, 200, saved ? { ok: true, text: "Saved. Your new rate applies to your next payments." } : undefined);
+      }
+
+      const editMatch = /^\/dashboard\/pots\/([^/]+)$/.exec(path);
+      if (method === "POST" && editMatch) {
+        const address = signedIn(req);
+        if (!address) {
+          res.writeHead(303, { Location: "/signin", ...SECURITY_HEADERS });
+          return void res.end();
+        }
+        if (!sameOrigin(req)) return html(res, 403, messagePage("Refused", "Cross-site request refused."));
+        const pot = POT_ID.test(editMatch[1]) ? deps.store.state.pots.find((p) => p.id === editMatch[1]) : undefined;
+        if (!pot || !ownsPot(pot, address)) return html(res, 404, notFoundPage());
+        const form = Object.fromEntries(new URLSearchParams(await readBody(req)));
+        try {
+          editPlan(deps.store, pot, { income: form.income ?? "", deductions: form });
+        } catch (e) {
+          if (e instanceof PotInputError) return dashboard(res, address, 400, { ok: false, text: `${pot.label}: ${e.message}` });
+          throw e;
+        }
+        res.writeHead(303, { Location: `/dashboard?saved=${pot.id}#${pot.id}`, ...SECURITY_HEADERS });
+        return void res.end();
       }
 
       if (method === "GET" && path === "/health") {
@@ -196,7 +313,7 @@ export function createHandler(deps: WebDeps) {
       if (method === "GET" && pageMatch) {
         const r = POT_ID.test(pageMatch[1]) ? potRecords(deps.store.state, pageMatch[1]) : null;
         if (!r) return html(res, 404, notFoundPage());
-        return html(res, 200, potPage(r, url.searchParams.get("new") === "1"));
+        return html(res, 200, potPage(r, url.searchParams.get("new") === "1", ownsPot(r.pot, signedIn(req))));
       }
 
       const apiMatch = /^\/api\/pots\/([^/]+)$/.exec(path);
