@@ -336,10 +336,11 @@ function editForm(r: PotRecords): string {
   for (const l of r.plan.lines) values[l.key] = String(l.enteredNgn);
   return `<details><summary>Update income and deductions</summary>
 <form method="post" action="/dashboard/pots/${esc(r.pot.id)}">
-<label for="income-${esc(r.pot.id)}">Projected yearly income in naira${r.plan.personal ? " <small>(this agent's income stream)</small>" : ""}</label>
+<label for="income-${esc(r.pot.id)}">Projected yearly income in naira <small>(total before deductions${r.plan.personal ? "; this agent's income stream" : ""}. Rent, pension and expenses go in the section below.)</small></label>
 <input id="income-${esc(r.pot.id)}" name="income" inputmode="numeric" required value="${esc(values.income)}">
 ${deductionInputs(values, true)}
-<p class="muted" style="font-size:13px;margin:10px 0 0">Changes apply to your next payments. If you've saved too little or too much so far, TaxPot catches up gradually. Wallets can't be changed here.</p>
+<p class="muted" style="font-size:13px;margin:10px 0 0">Now: ${naira(r.plan.grossNgn)} income − ${naira(r.plan.deductionsNgn)} deductions = ${naira(r.plan.chargeableNgn)} chargeable → ${naira(r.plan.annualTaxNgn)} tax, so ${r.ratePct.toFixed(1)}% of each payment. <a href="/calculator?${calcQuery(r)}">Try numbers in the calculator first</a>.</p>
+<p class="muted" style="font-size:13px;margin:6px 0 0">Changes apply to your next payments. If you've saved too little or too much so far, TaxPot catches up gradually. Wallets can't be changed here.</p>
 <button type="submit">Save changes</button>
 </form></details>`;
 }
