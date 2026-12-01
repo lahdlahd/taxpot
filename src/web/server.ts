@@ -111,10 +111,21 @@ function origin(req: IncomingMessage): { host: string; scheme: "http" | "https" 
 
 /** Rejects cross-site POSTs to session endpoints (on top of SameSite=Lax cookies). */
 function sameOrigin(req: IncomingMessage): boolean {
+  const { host } = origin(req);
+  const sameHost = (u: string) => {
+    try {
+      return new URL(u).host === host;
+    } catch {
+      return false;
+    }
+  };
   const o = req.headers.origin;
-  if (!o) return true; // non-browser clients and older browsers; the cookie is still SameSite=Lax
-  const { host, scheme } = origin(req);
-  return o === `${scheme}://${host}`;
+  // A real origin must be this site (host match: TLS ends at Railway's proxy, so don't compare schemes).
+  if (o && o !== "null") return sameHost(o);
+  // Wallet in-app browsers often send "Origin: null" (or none) for form posts: fall back to Referer.
+  const ref = req.headers.referer;
+  if (ref) return sameHost(ref);
+  return true; // no Origin or Referer (non-browser clients); the session cookie is SameSite=Lax anyway
 }
 
 /** Form values from a query string (only known fields, length-limited). */

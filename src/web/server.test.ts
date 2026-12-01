@@ -347,8 +347,15 @@ describe("web: wallet sign-in and My pots", () => {
     assert.equal((await post(theirCookie, base, { income: "1" })).status, 404);
     const myCookie = await signIn();
     assert.equal((await post(myCookie, "https://evil.test", { income: "1" })).status, 403);
-    assert.equal((await post(myCookie, base, { income: "lots" })).status, 400);
+    // Wallet in-app browsers send "Origin: null": the Referer decides.
+    const nullOrigin = (referer: string) =>
+      fetch(`${base}/dashboard/pots/${mine.id}`, { method: "POST", redirect: "manual", headers: { cookie: myCookie, origin: "null", referer, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ income: "6000000" }).toString() });
+    assert.equal((await nullOrigin("https://evil.test/x")).status, 403);
     assert.equal(mine.projectedIncomeNgn, 5_000_000);
+    assert.equal((await nullOrigin(`${base}/dashboard`)).status, 303);
+    assert.equal(mine.projectedIncomeNgn, 6_000_000);
+    assert.equal((await post(myCookie, base, { income: "lots" })).status, 400);
+    assert.equal(mine.projectedIncomeNgn, 6_000_000);
   });
 
   it("signs out", async () => {
