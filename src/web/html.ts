@@ -40,7 +40,7 @@ button{margin-top:18px;background:var(--green);color:#fff;border:0;border-radius
 .notice{background:var(--warn-soft);color:var(--warn);border-radius:10px;padding:14px 16px;font-size:14px}.notice p{margin:4px 0}
 .ok{background:var(--green-soft);border:1px solid #bfe1cf;border-radius:12px;padding:18px;margin-bottom:18px}
 .deposit{font:600 15px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;word-break:break-all;background:#fff;border:1px dashed var(--green);border-radius:8px;padding:12px;margin:8px 0}
-.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:14px}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:14px;overflow-wrap:anywhere;word-break:break-all}
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:18px}
 .stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}.stat .k{color:var(--muted);font-size:13px}.stat .v{font-size:20px;font-weight:700}
 .bar{height:10px;background:#e8ede9;border-radius:6px;overflow:hidden;margin:10px 0 6px}.bar i{display:block;height:100%;background:var(--green)}
@@ -312,7 +312,8 @@ ${
     : `<p class="err" style="margin:0">Sign-in isn't switched on for this site yet.</p>`
 }
 </div>
-<div class="notice"><p><b>On a phone?</b> Open this page inside MiniPay or the MetaMask app's browser. <b>On a computer?</b> Use the MetaMask browser extension.</p>
+<div class="notice"><p><b>On a phone?</b> Open this page in your wallet app's browser (Zerion, MetaMask and others). <b>On a computer?</b> Use a wallet browser extension such as MetaMask.</p>
+<p><b>Your wallet may warn about this site.</b> Many wallets flag any site they haven't reviewed yet. Connecting only shares your address. The message to sign starts with this site's name, says "This is free and sends no transaction" and shows Chain ID 42220 (Celo). TaxPot never asks for your recovery phrase or for a transaction to sign in.</p>
 <p><b>Lost your records link?</b> Signing in with the main wallet brings back every pot paid to it.</p></div>`,
     enabled ? ["/static/signin.js"] : [],
   );

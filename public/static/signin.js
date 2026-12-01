@@ -33,6 +33,10 @@
       var accounts = await eth.request({ method: "eth_requestAccounts" });
       var address = accounts && accounts[0];
       if (!address) throw new Error("Your wallet didn't share an address.");
+      // Ask the wallet to show Celo (chain 42220). Optional: the signed message is bound to Celo anyway.
+      try {
+        await eth.request({ method: "wallet_switchEthereumChain", params: [{ chainId: "0xa4ec" }] });
+      } catch (e) {}
       var c = await post("/auth/challenge", { address: address });
       say("Check your wallet and sign the message. It's free and sends no transaction.");
       var signature = await eth.request({ method: "personal_sign", params: [toHex(c.message), address] });
