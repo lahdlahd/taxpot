@@ -153,9 +153,23 @@ function statusPill(status: string): string {
   return `<span class="pill ${cls}">${esc(text)}</span>`;
 }
 
-function paymentRow(s: Sweep): string {
+const INVOICE_PILL: Record<string, [string, string]> = {
+  unpaid: ["", "Unpaid"],
+  part_paid: ["wait", "Part-paid"],
+  paid: ["done", "Paid"],
+  overpaid: ["done", "Overpaid"],
+  cancelled: ["failed", "Cancelled"],
+};
+const invoicePill = (status: string) => {
+  const [cls, label] = INVOICE_PILL[status] ?? ["", status];
+  return `<span class="pill ${cls}">${esc(label)}</span>`;
+};
+
+function paymentRow(s: Sweep, r?: PotRecords): string {
+  const inv = s.invoiceId ? r?.invoices.find((i) => i.id === s.invoiceId) : undefined;
+  const from = inv ? `<br><span class="muted" style="font-size:13px">${esc(inv.clientName)}: ${esc(inv.description)}</span>` : "";
   const links = [txLink("received", s.sweepTx), txLink("to wallet", s.forwardTx)].filter(Boolean).join(" · ");
-  return `<tr><td>${esc(when(s.createdAt))}</td><td>${dollars(usd(s.sweptUsdt))}</td><td>${dollars(usd(s.forwardUsdt))}</td><td>${dollars(usd(s.taxUsdt))}</td><td>${statusPill(s.status)}</td><td>${links || '<span class="muted">—</span>'}</td></tr>`;
+  return `<tr><td>${esc(when(s.createdAt))}${from}</td><td>${dollars(usd(s.sweptUsdt))}</td><td>${dollars(usd(s.forwardUsdt))}</td><td>${dollars(usd(s.taxUsdt))}</td><td>${statusPill(s.status)}</td><td>${links || '<span class="muted">—</span>'}</td></tr>`;
 }
 
 function conversionRow(c: Conversion): string {
@@ -239,7 +253,7 @@ ${
 <div class="card"><h2>Payments</h2>
 ${
   r.payments.length
-    ? `<table><thead><tr><th>When</th><th>Received</th><th>To main wallet</th><th>Tax share</th><th>Status</th><th>Proof</th></tr></thead><tbody>${r.payments.map(paymentRow).join("")}</tbody></table>`
+    ? `<table><thead><tr><th>When</th><th>Received</th><th>To main wallet</th><th>Tax share</th><th>Status</th><th>Proof</th></tr></thead><tbody>${r.payments.map((s) => paymentRow(s, r)).join("")}</tbody></table>`
     : `<p class="muted" style="margin:0">No payments yet. Send USD₮ on Celo to the deposit address above; it shows here within about a minute.</p>`
 }
 </div>
@@ -345,6 +359,27 @@ ${deductionInputs(values, true)}
 </form></details>`;
 }
 
+function invoicesBlock(r: PotRecords): string {
+  const rows = r.invoices
+    .map(
+      (i) => `<tr><td>${esc(i.clientName)}<br><span class="muted" style="font-size:13px">${esc(i.description)}</span></td><td class="num">${dollars(i.amountUsd)}</td><td class="num">${dollars(i.receivedUsd)}</td><td>${invoicePill(i.status)}</td>
+<td><a href="/i/${esc(i.id)}">Client link</a>${i.status === "unpaid" ? ` <form method="post" action="/dashboard/invoices/${esc(i.id)}/cancel" style="display:inline"><button type="submit" style="margin:0;padding:2px 8px;font-size:12px;background:#5b6b63">Cancel</button></form>` : ""}</td></tr>`,
+    )
+    .join("");
+  return `<details${r.invoices.length ? " open" : ""}><summary>Invoices (${r.invoices.length})</summary>
+${rows ? `<table style="margin-top:8px"><thead><tr><th>Client and job</th><th class="num">Amount</th><th class="num">Received</th><th>Status</th><th></th></tr></thead><tbody>${rows}</tbody></table>` : ""}
+<form method="post" action="/dashboard/pots/${esc(r.pot.id)}/invoices" style="margin-top:10px">
+<div class="grid2">
+<div><label for="cn-${esc(r.pot.id)}">Client name</label><input id="cn-${esc(r.pot.id)}" name="clientName" maxlength="60" required placeholder="Bola Studios"></div>
+<div><label for="am-${esc(r.pot.id)}">Amount in USD₮</label><input id="am-${esc(r.pot.id)}" name="amount" inputmode="decimal" required placeholder="150"></div>
+<div><label for="ds-${esc(r.pot.id)}">Job</label><input id="ds-${esc(r.pot.id)}" name="description" maxlength="140" required placeholder="Logo design, 3 concepts"></div>
+<div><label for="dd-${esc(r.pot.id)}">Due date <small>(optional)</small></label><input id="dd-${esc(r.pot.id)}" name="dueDate" type="date"></div>
+</div>
+<p class="muted" style="font-size:13px;margin:10px 0 0">Each invoice gets its own payment address. When the client pays, TaxPot saves your tax exactly as for this pot, and your records show the client and job.</p>
+<button type="submit">Create invoice link</button>
+</form></details>`;
+}
+
 export function dashboardPage(address: string, pots: PotRecords[], notice?: { ok: boolean; text: string }): string {
   const totalReceived = pots.reduce((s, r) => s + r.year.receivedUsd, 0);
   const totalSaved = pots.reduce((s, r) => s + usd(r.pot.totals.cngnSaved), 0);
@@ -354,7 +389,8 @@ export function dashboardPage(address: string, pots: PotRecords[], notice?: { ok
       return `<div class="card" id="${esc(r.pot.id)}">
 <h2 style="display:flex;justify-content:space-between;gap:10px"><span>${esc(r.pot.label)}</span><span class="pill ${cls}">${esc(label)}</span></h2>
 <p style="margin:0">Saves <b>${r.ratePct.toFixed(1)}%</b> of each payment · received ${dollars(r.year.receivedUsd)} · tax saved ${cngn(usd(r.pot.totals.cngnSaved))}${r.plan.deductionsNgn > 0 ? ` · deductions ${naira(r.plan.deductionsNgn)}` : ""}</p>
-<p class="muted" style="margin:6px 0 0">Deposit <span class="mono">${esc(r.pot.depositAddress)}</span> · <a href="/pot/${esc(r.pot.id)}">Records</a></p>
+<p class="muted" style="margin:6px 0 0">Deposit <span class="mono">${esc(r.pot.depositAddress)}</span> · <a href="/pot/${esc(r.pot.id)}">Records</a> · 2026 report: <a href="/dashboard/report.pdf?pot=${esc(r.pot.id)}">PDF</a> · <a href="/dashboard/report.csv?pot=${esc(r.pot.id)}">CSV</a></p>
+${invoicesBlock(r)}
 ${editForm(r)}
 </div>`;
     })
@@ -369,10 +405,58 @@ ${
     ? `<div class="stats" style="grid-template-columns:repeat(3,1fr)">
 <div class="stat"><div class="k">Pots</div><div class="v">${pots.length}</div></div>
 <div class="stat"><div class="k">Received</div><div class="v">${dollars(totalReceived)}</div></div>
-<div class="stat"><div class="k">Tax saved</div><div class="v">${cngn(totalSaved)}</div></div></div>${cards}`
+<div class="stat"><div class="k">Tax saved</div><div class="v">${cngn(totalSaved)}</div></div></div>
+<p style="margin:-6px 0 18px"><b>Year-end tax report, all pots:</b> <a href="/dashboard/report.pdf?pot=all">PDF</a> · <a href="/dashboard/report.csv?pot=all">CSV</a> <span class="muted">(every payment, client, rate and Celoscan proof; a savings record, not a tax filing)</span></p>${cards}`
     : `<div class="card"><p style="margin:0">No pots pay this wallet yet.</p></div>`
 }
 <p><a class="cta" href="/?main=${esc(address)}">Create a new pot</a></p>
 <form method="post" action="/auth/signout"><button type="submit" style="background:#5b6b63">Sign out</button></form>`,
+  );
+}
+
+export interface InvoiceView {
+  id: string;
+  from: string;
+  clientName: string;
+  description: string;
+  amountUsd: number;
+  receivedUsd: number;
+  status: string;
+  dueDate?: string;
+  depositAddress: string;
+  paymentUri: string;
+  qrSvg: string;
+}
+
+/** The client's page: what's owed, and where to pay it. No login, no wallet connection. */
+export function invoicePage(v: InvoiceView): string {
+  const paid = v.status === "paid" || v.status === "overpaid";
+  const left = Math.max(0, v.amountUsd - v.receivedUsd);
+  return layout(
+    `Invoice for ${v.clientName} · TaxPot`,
+    `<p class="muted" style="margin:0 0 6px">Invoice from <b>${esc(v.from)}</b></p>
+<h1>${esc(v.description)}</h1>
+<p class="lede">For ${esc(v.clientName)}${v.dueDate ? ` · due ${esc(v.dueDate)}` : ""} ${invoicePill(v.status)}</p>
+<div class="stats" style="grid-template-columns:repeat(3,1fr)">
+<div class="stat"><div class="k">Amount</div><div class="v">${dollars(v.amountUsd)}</div></div>
+<div class="stat"><div class="k">Received</div><div class="v">${dollars(v.receivedUsd)}</div></div>
+<div class="stat"><div class="k">Left to pay</div><div class="v">${dollars(left)}</div></div>
+</div>
+${
+  paid
+    ? `<div class="ok"><h2>Paid, thank you</h2><p style="margin:0">This invoice has been paid in full.</p></div>`
+    : v.status === "cancelled"
+      ? `<div class="err">This invoice was cancelled. Please don't pay it.</div>`
+      : `<div class="card"><h2>Pay ${dollars(left)} in USD₮ on Celo</h2>
+<div style="display:flex;gap:20px;flex-wrap:wrap;align-items:center">
+<div style="width:200px;height:200px;background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px">${v.qrSvg}</div>
+<div style="flex:1;min-width:240px">
+<p style="margin:0 0 6px"><b>Send to this address</b> <span class="muted">(USD₮ on Celo only)</span></p>
+<div class="deposit">${esc(v.depositAddress)}</div>
+<p style="margin:8px 0 0"><a href="${esc(v.paymentUri)}">Open in my wallet</a> <span class="muted">· the QR code fills in the amount in most Celo wallets</span></p>
+</div></div>
+<p class="muted" style="font-size:13px;margin:14px 0 0">Send USD₮ on the Celo network only. Other tokens or networks sent here aren't processed. You can pay in parts; this page updates within about a minute.</p></div>`
+}
+<p class="muted" style="font-size:13px">This invoice is handled by TaxPot. When it's paid, TaxPot sets aside the payee's estimated Nigerian income tax in naira automatically and sends them the rest.</p>`,
   );
 }

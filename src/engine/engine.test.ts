@@ -376,3 +376,68 @@ test("plan raised mid-year: the next payment catches up, capped at 1.5x", async 
   assert.equal(BigInt(pot.totals.taxUsdt), first + second);
   assert.ok(second > normal, "caught up more than the normal share");
 });
+
+// ---------- M7: invoices have their own deposit addresses ----------
+
+function withInvoice(store: Store, amountUsdt: bigint) {
+  const inv = {
+    id: "inv_test",
+    potId: "pot_amaka",
+    clientName: "Bola Studios",
+    description: "Logo design",
+    amountUsdt: amountUsdt.toString(),
+    depositIndex: 5,
+    depositAddress: dep(5),
+    createdAt: "2026-11-28T09:00:00Z",
+  };
+  store.state.invoices = [inv];
+  return inv;
+}
+const payInvoice = (ops: FakeOps, usdt: bigint) => ops.usdt.set(dep(5), (ops.usdt.get(dep(5)) ?? 0n) + usdt);
+
+test("invoice paid in full: swept from its own address, split at the pot's rate, marked paid", async () => {
+  const { ops, engine, store, pot } = setup();
+  const inv = withInvoice(store, 15_000_000n);
+  payInvoice(ops, 15_000_000n);
+  await engine.tick();
+  const s = store.state.sweeps[0];
+  assert.equal(s.invoiceId, inv.id);
+  assert.equal(s.status, "done");
+  const swept = 15_000_000n - SWEEP_GAS_RESERVE_USDT;
+  assert.equal(BigInt(pot.totals.taxUsdt), (swept * 138_000n) / 1_000_000n);
+  assert.equal(ops.usdt.get(MAIN), swept - (swept * 138_000n) / 1_000_000n);
+  const { invoiceStatus, invoiceReceived } = await import("../invoices.js");
+  assert.equal(invoiceReceived(store.state, inv), 15_000_000n);
+  assert.equal(invoiceStatus(store.state, inv), "paid");
+});
+
+test("invoice part-paid, then paid: two sweeps, status follows", async () => {
+  const { ops, engine, store, clock } = setup();
+  const inv = withInvoice(store, 20_000_000n);
+  const { invoiceStatus } = await import("../invoices.js");
+  assert.equal(invoiceStatus(store.state, inv), "unpaid");
+  payInvoice(ops, 8_000_000n);
+  await engine.tick();
+  assert.equal(invoiceStatus(store.state, inv), "part_paid");
+  clock.advance(60_000);
+  payInvoice(ops, 12_000_000n);
+  await engine.tick();
+  assert.equal(store.state.sweeps.filter((x) => x.invoiceId === inv.id).length, 2);
+  // Reserve gas comes out of the 0.02 left behind, so the total is within a cent.
+  assert.equal(invoiceStatus(store.state, inv), "paid");
+});
+
+test("pot address and invoice address both paid: one at a time, both swept, totals include both", async () => {
+  const { ops, engine, store, pot } = setup();
+  withInvoice(store, 10_000_000n);
+  pay(ops, 15_000_000n);
+  payInvoice(ops, 10_000_000n);
+  await engine.tick(); // pot address first
+  await engine.tick(); // then the invoice
+  assert.equal(store.state.sweeps.length, 2);
+  assert.equal(store.state.sweeps[0].invoiceId, undefined);
+  assert.equal(store.state.sweeps[1].invoiceId, "inv_test");
+  const total = store.state.sweeps.reduce((s, x) => s + BigInt(x.sweptUsdt), 0n);
+  assert.equal(BigInt(pot.totals.sweptUsdt), total);
+  assert.ok(store.state.sweeps.every((x) => x.status === "done"));
+});

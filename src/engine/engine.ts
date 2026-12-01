@@ -74,8 +74,19 @@ export class Engine {
     const lastFailed = sweeps.filter((s) => s.status === "failed").at(-1);
     if (lastFailed && this.now() - Date.parse(lastFailed.updatedAt) < FAILED_SWEEP_BACKOFF_MS) return;
 
-    const balance = await this.ops.usdtBalance(pot.depositAddress);
-    if (balance < MIN_SWEEP_USDT + SWEEP_GAS_RESERVE_USDT) return;
+    // Watched addresses: the pot's own, then each of its invoices (M7). One sweep at a time per pot,
+    // so the plan's totals (and catch-up) always include every earlier payment.
+    let source: { address: Address; invoiceId?: string } | null = null;
+    let balance = 0n;
+    for (const src of this.sources(pot)) {
+      const b = await this.ops.usdtBalance(src.address);
+      if (b >= MIN_SWEEP_USDT + SWEEP_GAS_RESERVE_USDT) {
+        source = src;
+        balance = b;
+        break;
+      }
+    }
+    if (!source) return;
 
     const swept = balance - SWEEP_GAS_RESERVE_USDT;
     // The plan (income − deductions, per person when Self-verified) sets the rate; catch-up corrects past under- or over-saving.
@@ -87,6 +98,7 @@ export class Engine {
     const sweep: Sweep = {
       id: this.store.newId("sw"),
       potId: pot.id,
+      ...(source.invoiceId ? { invoiceId: source.invoiceId } : {}),
       status: "detected",
       sweptUsdt: swept.toString(),
       taxUsdt: split.taxShareUsdt.toString(),
@@ -96,20 +108,32 @@ export class Engine {
     };
     this.store.state.sweeps.push(sweep);
     this.store.save();
-    this.log(`[${pot.label}] ${fmt(swept)} USD₮ arrived: tax ${fmt(split.taxShareUsdt)}, forward ${fmt(split.forwardUsdt)}`);
+    this.log(`[${pot.label}]${source.invoiceId ? ` invoice ${source.invoiceId}:` : ""} ${fmt(swept)} USD₮ arrived: tax ${fmt(split.taxShareUsdt)}, forward ${fmt(split.forwardUsdt)}`);
     await this.runSweep(sweep);
+  }
+
+  /** Addresses whose USD₮ belongs to this pot: its own deposit address, then its invoices'. */
+  private sources(pot: Pot): { address: Address; index: number; invoiceId?: string }[] {
+    const list: { address: Address; index: number; invoiceId?: string }[] = [{ address: pot.depositAddress, index: pot.depositIndex }];
+    for (const inv of this.store.state.invoices ?? []) {
+      if (inv.potId === pot.id) list.push({ address: inv.depositAddress, index: inv.depositIndex, invoiceId: inv.id });
+    }
+    return list;
   }
 
   private async runSweep(s: Sweep): Promise<void> {
     const pot = this.store.pot(s.potId);
+    const inv = s.invoiceId ? (this.store.state.invoices ?? []).find((i) => i.id === s.invoiceId) : undefined;
+    if (s.invoiceId && !inv) throw new Error(`sweep ${s.id}: invoice ${s.invoiceId} not found`);
+    const from = inv ? { address: inv.depositAddress, index: inv.depositIndex } : { address: pot.depositAddress, index: pot.depositIndex };
     try {
       if (s.status === "detected") this.set(s, "sweeping");
       if (s.status === "sweeping") {
         const hash = await this.transferStep(
           s,
           { hash: "sweepTx", fromBlock: "sweepFromBlock", sentAt: "sweepSentAt" },
-          { token: "USDT", from: pot.depositAddress, to: this.ops.agentAddress, amount: BigInt(s.sweptUsdt) },
-          (cb) => this.ops.sweep(pot.depositIndex, BigInt(s.sweptUsdt), cb),
+          { token: "USDT", from: from.address, to: this.ops.agentAddress, amount: BigInt(s.sweptUsdt) },
+          (cb) => this.ops.sweep(from.index, BigInt(s.sweptUsdt), cb),
         );
         if (!hash) return; // still pending on-chain; check again next tick
         s.sweepTx = hash;

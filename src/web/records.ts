@@ -5,6 +5,7 @@ import { formatUnits } from "viem";
 import { annualTax } from "../tax/nigeria2026.js";
 import { findPerson } from "../people.js";
 import { taxPlan, trackStatus, type TaxPlan, type TrackState } from "../plan.js";
+import { invoiceReceived, invoicesOf, invoiceStatus, type InvoiceStatus } from "../invoices.js";
 import type { Conversion, Pot, State, Sweep } from "../store.js";
 
 export const usd = (atomic: string | bigint) => Number(formatUnits(BigInt(atomic), 6));
@@ -18,6 +19,8 @@ export interface PotRecords {
   verifiedPerson: { agents: number; streams: { agentId: string; incomeNgn: number; potId: string }[] } | null;
   /** Income, deductions, chargeable income and band breakdown behind the rate. */
   plan: Omit<TaxPlan, "group" | "ratePpm"> & { pots: number };
+  /** Invoices for this pot, newest first (M7). */
+  invoices: { id: string; clientName: string; description: string; amountUsd: number; receivedUsd: number; status: InvoiceStatus; dueDate?: string; createdAt: string }[];
   /** "Am I on track?" across the plan's pots. */
   track: {
     state: TrackState;
@@ -71,6 +74,18 @@ export function potRecords(state: State, potId: string): PotRecords | null {
     ratePct: plan.rateOnGross * 100,
     rateIncomeNgn: income,
     plan: { ...planRest, pots: group.length },
+    invoices: invoicesOf(state, pot.id)
+      .map((i) => ({
+        id: i.id,
+        clientName: i.clientName,
+        description: i.description,
+        amountUsd: usd(i.amountUsdt),
+        receivedUsd: usd(invoiceReceived(state, i)),
+        status: invoiceStatus(state, i),
+        dueDate: i.dueDate,
+        createdAt: i.createdAt,
+      }))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
     track: {
       state: status.state,
       targetUsd: usd(status.targetUsdt),

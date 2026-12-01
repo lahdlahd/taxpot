@@ -358,6 +358,81 @@ describe("web: wallet sign-in and My pots", () => {
     assert.equal(mine.projectedIncomeNgn, 6_000_000);
   });
 
+  it("owner creates an invoice; the client page shows amount, address and a QR code", async () => {
+    fresh(300, 5, auth());
+    const mine = await makePot(owner.address, "Mine");
+    const cookie = await signIn();
+    const post = (path: string, body: Record<string, string>, c = cookie) =>
+      fetch(`${base}${path}`, { method: "POST", redirect: "manual", headers: { cookie: c, origin: base, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(body).toString() });
+    const res = await post(`/dashboard/pots/${mine.id}/invoices`, { clientName: "Bola Studios", description: "Logo design", amount: "150", dueDate: "2026-12-20" });
+    assert.equal(res.status, 303);
+    const inv = store.state.invoices![0];
+    assert.equal(inv.amountUsdt, "150000000");
+    assert.equal(inv.potId, mine.id);
+    assert.notEqual(inv.depositAddress, mine.depositAddress);
+    assert.match(res.headers.get("location")!, new RegExp(`invoice=${inv.id}`));
+    const dash = await (await fetch(`${base}${res.headers.get("location")!.split("#")[0]}`, { headers: { cookie } })).text();
+    assert.match(dash, new RegExp(`Send your client this link: http://[^ ]+/i/${inv.id}`));
+    assert.match(dash, /Bola Studios/);
+    const page = await (await fetch(`${base}/i/${inv.id}`)).text();
+    assert.match(page, /Invoice from <b>Mine<\/b>/);
+    assert.match(page, /Logo design/);
+    assert.match(page, /\$150\.00/);
+    assert.match(page, new RegExp(inv.depositAddress));
+    assert.match(page, /<svg/);
+    assert.match(page, new RegExp(`ethereum:0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e@42220/transfer\\?address=${inv.depositAddress}&amp;uint256=150000000`));
+    assert.match(page, /Unpaid/);
+    // Cancel while unpaid.
+    assert.equal((await post(`/dashboard/invoices/${inv.id}/cancel`, {})).status, 303);
+    assert.match(await (await fetch(`${base}/i/${inv.id}`)).text(), /cancelled. Please don't pay it/);
+  });
+
+  it("refuses invoices from non-owners, bad amounts, and unknown links", async () => {
+    fresh(300, 5, auth());
+    const mine = await makePot(owner.address, "Mine");
+    const theirs = await signIn(stranger);
+    const post = (cookie: string, body: Record<string, string>) =>
+      fetch(`${base}/dashboard/pots/${mine.id}/invoices`, { method: "POST", redirect: "manual", headers: { cookie, origin: base, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(body).toString() });
+    assert.equal((await post(theirs, { clientName: "X", description: "Y", amount: "10" })).status, 404);
+    const mineCookie = await signIn();
+    const bad = await post(mineCookie, { clientName: "X", description: "Y", amount: "1" });
+    assert.equal(bad.status, 400);
+    assert.match(await bad.text(), /Invoices start at 2 USD₮/);
+    assert.equal((await post(mineCookie, { clientName: "X", description: "Y", amount: "abc" })).status, 400);
+    assert.equal(store.state.invoices?.length ?? 0, 0);
+    assert.equal((await fetch(`${base}/i/inv_doesnotexist1234`)).status, 404);
+    assert.equal((await fetch(`${base}/i/..%2Fx`)).status, 404);
+  });
+
+  it("year-end report: CSV and PDF for the owner, with clients, shares and proof links", async () => {
+    fresh(300, 5, auth());
+    const mine = await makePot(owner.address, "Mine");
+    store.state.invoices = [{ id: "inv_reporttest123", potId: mine.id, clientName: "=Bola Studios", description: "Logo, 3 concepts", amountUsdt: "10000000", depositIndex: 9, depositAddress: fakeDeposit(9), createdAt: "2026-11-30T09:00:00Z" }];
+    store.state.sweeps.push({ id: "sw_r", potId: mine.id, invoiceId: "inv_reporttest123", status: "done", sweptUsdt: "9980000", taxUsdt: "1377240", forwardUsdt: "8602760", sweepTx: "0x3fdc225dcca9193f7c790df2441669c07449084b8c4caf2daeffbb638b456dea", forwardTx: "0xfdf91317c152aa8e55d9c6b623c6394de4be6f53fba492ac6af33b5962c5c708", createdAt: "2026-11-30T19:30:00Z", updatedAt: "2026-11-30T19:30:10Z" });
+    store.state.conversions.push({ id: "cv_r", potId: mine.id, status: "done", sellUsdt: "1377240", cngnOut: "1992889386", ngnPerUsd: 1447.02, swapTx: "0x30d61fd5d62f66b435b0101a2f1955606776269de39199b2cf529ece405000df", payTx: "0xb7267298beb0b8b014d6a51cfd414a91fdddf3d59e0157fe9a586fffff87ce12", createdAt: "2026-11-30T19:30:05Z", updatedAt: "2026-11-30T19:30:12Z" });
+    assert.equal((await fetch(`${base}/dashboard/report.csv`, { redirect: "manual" })).status, 303);
+    const cookie = await signIn();
+    const csvRes = await fetch(`${base}/dashboard/report.csv?pot=all&year=2026`, { headers: { cookie } });
+    assert.equal(csvRes.status, 200);
+    assert.match(csvRes.headers.get("content-disposition")!, /taxpot-2026-all-pots\.csv/);
+    const csv = await csvRes.text();
+    assert.match(csv, /Not a tax filing/);
+    assert.match(csv, /payment,2026-11-30,Mine,'=Bola Studios,"Logo, 3 concepts",9\.98,1\.37724,8\.60276,13\.8,,,https:\/\/celoscan\.io\/tx\/0x3fdc/);
+    assert.match(csv, /conversion_to_cngn,2026-11-30,Mine,,,,1\.37724,,,1447\.02,1992\.889386,https:\/\/celoscan\.io\/tx\/0x30d6/);
+    assert.match(csv, /plan,,Mine,,"?income 5000000/);
+    const pdfRes = await fetch(`${base}/dashboard/report.pdf?pot=${mine.id}`, { headers: { cookie } });
+    assert.equal(pdfRes.status, 200);
+    assert.equal(pdfRes.headers.get("content-type"), "application/pdf");
+    const pdf = Buffer.from(await pdfRes.arrayBuffer());
+    assert.equal(pdf.subarray(0, 5).toString(), "%PDF-");
+    assert.ok(pdf.length > 2000);
+    // Someone else's pot is not reachable.
+    const theirs = await signIn(stranger);
+    assert.equal((await fetch(`${base}/dashboard/report.pdf?pot=${mine.id}`, { headers: { cookie: theirs } })).status, 404);
+    // Payments page labels the client.
+    assert.match(await (await fetch(`${base}/pot/${mine.id}`)).text(), /=Bola Studios: Logo, 3 concepts/);
+  });
+
   it("signs out", async () => {
     fresh(300, 5, auth());
     const res = await fetch(`${base}/auth/signout`, { method: "POST", redirect: "manual", headers: { cookie: await signIn() } });

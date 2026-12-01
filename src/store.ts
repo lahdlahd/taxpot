@@ -32,6 +32,8 @@ export interface Pot {
 export interface Sweep {
   id: string;
   potId: string;
+  /** Set when the money came in through an invoice's own deposit address (M7). */
+  invoiceId?: string;
   status: SweepStatus;
   /** USD₮ moved from the deposit address to the agent wallet. This is the base the split uses. */
   sweptUsdt: string;
@@ -93,6 +95,23 @@ export interface State {
   logCursor: string | null;
   /** One ledger per Self-verified human (M3). Optional so older state files still load. */
   people?: Person[];
+  /** Invoices with their own deposit addresses (M7). */
+  invoices?: Invoice[];
+}
+
+export interface Invoice {
+  /** Long random id; the client's link is /i/<id>. */
+  id: string;
+  potId: string;
+  clientName: string;
+  description: string;
+  /** Amount asked, USD₮ atomic units. */
+  amountUsdt: string;
+  dueDate?: string;
+  depositIndex: number;
+  depositAddress: Address;
+  cancelled?: boolean;
+  createdAt: string;
 }
 
 export function emptyState(): State {

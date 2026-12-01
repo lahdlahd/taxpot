@@ -9,6 +9,7 @@
  *   GET  /api/pots/:id   records (JSON)
  *   GET  /signin         wallet sign-in (SIWE); POST /auth/challenge, /auth/verify, /auth/signout
  *   GET  /dashboard      the signed-in wallet's pots; POST /dashboard/pots/:id edits income and deductions
+ *   GET  /i/:id          invoice page for the client (M7); owners create/cancel invoices from /dashboard
  *   GET  /health         agent status (JSON)
  *   GET  /agent.json     ERC-8004 registration card
  */
@@ -18,7 +19,11 @@ import { getRequestListener } from "@hono/node-server";
 import type { Address } from "viem";
 import { createPot, PotInputError, type PotInput } from "../pots.js";
 import type { Pot, Store } from "../store.js";
-import { calculatorPage, dashboardPage, homePage, messagePage, notFoundPage, potPage, signinPage, type FormValues } from "./html.js";
+import { calculatorPage, dashboardPage, homePage, invoicePage, messagePage, notFoundPage, potPage, signinPage, type FormValues } from "./html.js";
+import QRCode from "qrcode";
+import { createInvoice, findInvoice, invoiceReceived, invoiceStatus, InvoiceInputError, paymentUri } from "../invoices.js";
+import { TOKENS } from "../lib/config.js";
+import { buildReport, reportCsv, reportPdf } from "../report.js";
 import { Auth, AuthError, clearCookieHeader, sessionCookieHeader } from "../auth.js";
 import { editPlan, ownsPot, potsOwnedBy } from "../account.js";
 import { DEDUCTION_FIELDS, DeductionInputError, estimate, parseDeductions } from "../tax/deductions.js";
@@ -54,6 +59,7 @@ export const honoListener = (fetch: (r: Request) => Response | Promise<Response>
 
 const MAX_BODY = 8 * 1024;
 const POT_ID = /^pot_[a-z0-9]{4,32}$/;
+const INVOICE_ID = /^inv_[A-Za-z0-9_-]{10,40}$/;
 
 const SECURITY_HEADERS = {
   "Content-Security-Policy":
@@ -263,7 +269,94 @@ export function createHandler(deps: WebDeps) {
           return void res.end();
         }
         const saved = url.searchParams.get("saved");
-        return dashboard(res, address, 200, saved ? { ok: true, text: "Saved. Your new rate applies to your next payments." } : undefined);
+        const made = url.searchParams.get("invoice");
+        const { host, scheme } = origin(req);
+        const notice = made && INVOICE_ID.test(made)
+          ? { ok: true, text: `Invoice created. Send your client this link: ${scheme}://${host}/i/${made}` }
+          : saved
+            ? { ok: true, text: "Saved. Your new rate applies to your next payments." }
+            : undefined;
+        return dashboard(res, address, 200, notice);
+      }
+
+      const reportMatch = /^\/dashboard\/report\.(csv|pdf)$/.exec(path);
+      if (method === "GET" && reportMatch) {
+        const address = signedIn(req);
+        if (!address) {
+          res.writeHead(303, { Location: "/signin", ...SECURITY_HEADERS });
+          return void res.end();
+        }
+        const potParam = url.searchParams.get("pot") ?? "all";
+        if (potParam !== "all" && !POT_ID.test(potParam)) return html(res, 404, notFoundPage());
+        const year = Number(url.searchParams.get("year") ?? new Date(now()).getUTCFullYear());
+        if (!Number.isInteger(year) || year < 2026 || year > 2100) return html(res, 400, messagePage("Bad year", "Reports start in 2026."));
+        const report = buildReport(deps.store.state, address, potParam, year, new Date(now()));
+        if (potParam !== "all" && !report.pots.length) return html(res, 404, notFoundPage());
+        const name = `taxpot-${year}-${potParam === "all" ? "all-pots" : potParam}`;
+        if (reportMatch[1] === "csv") {
+          return send(res, 200, "text/csv; charset=utf-8", reportCsv(report), { "Content-Disposition": `attachment; filename="${name}.csv"` });
+        }
+        const pdf = await reportPdf(report);
+        res.writeHead(200, { "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="${name}.pdf"`, "Cache-Control": "no-store", ...SECURITY_HEADERS });
+        return void res.end(pdf);
+      }
+
+      const newInvoice = /^\/dashboard\/pots\/([^/]+)\/invoices$/.exec(path);
+      const cancelInvoice = /^\/dashboard\/invoices\/([^/]+)\/cancel$/.exec(path);
+      if (method === "POST" && (newInvoice || cancelInvoice)) {
+        const address = signedIn(req);
+        if (!address) {
+          res.writeHead(303, { Location: "/signin", ...SECURITY_HEADERS });
+          return void res.end();
+        }
+        if (!sameOrigin(req)) return html(res, 403, messagePage("Refused", "Cross-site request refused."));
+        if (newInvoice) {
+          const pot = POT_ID.test(newInvoice[1]) ? deps.store.state.pots.find((p) => p.id === newInvoice[1]) : undefined;
+          if (!pot || !ownsPot(pot, address)) return html(res, 404, notFoundPage());
+          const form = Object.fromEntries(new URLSearchParams(await readBody(req)));
+          try {
+            const inv = createInvoice(deps.store, pot, { clientName: form.clientName ?? "", description: form.description ?? "", amount: form.amount ?? "", dueDate: form.dueDate || undefined }, deps.derive);
+            res.writeHead(303, { Location: `/dashboard?invoice=${inv.id}#${pot.id}`, ...SECURITY_HEADERS });
+            return void res.end();
+          } catch (e) {
+            if (e instanceof InvoiceInputError) return dashboard(res, address, 400, { ok: false, text: `${pot.label}: ${e.message}` });
+            throw e;
+          }
+        }
+        const inv = INVOICE_ID.test(cancelInvoice![1]) ? findInvoice(deps.store.state, cancelInvoice![1]) : undefined;
+        const pot = inv ? deps.store.state.pots.find((p) => p.id === inv.potId) : undefined;
+        if (!inv || !pot || !ownsPot(pot, address)) return html(res, 404, notFoundPage());
+        if (invoiceStatus(deps.store.state, inv) !== "unpaid") return dashboard(res, address, 400, { ok: false, text: "Only unpaid invoices can be cancelled." });
+        inv.cancelled = true;
+        deps.store.save();
+        res.writeHead(303, { Location: `/dashboard#${pot.id}`, ...SECURITY_HEADERS });
+        return void res.end();
+      }
+
+      const invoiceMatch = /^\/i\/([^/]+)$/.exec(path);
+      if (method === "GET" && invoiceMatch) {
+        const inv = INVOICE_ID.test(invoiceMatch[1]) ? findInvoice(deps.store.state, invoiceMatch[1]) : undefined;
+        const pot = inv ? deps.store.state.pots.find((p) => p.id === inv.potId) : undefined;
+        if (!inv || !pot) return html(res, 404, notFoundPage());
+        const uri = paymentUri(inv, TOKENS.USDT.address);
+        const qrSvg = await QRCode.toString(uri, { type: "svg", margin: 0, errorCorrectionLevel: "M" });
+        return html(
+          res,
+          200,
+          invoicePage({
+            id: inv.id,
+            from: pot.label,
+            clientName: inv.clientName,
+            description: inv.description,
+            amountUsd: Number(inv.amountUsdt) / 1e6,
+            receivedUsd: Number(invoiceReceived(deps.store.state, inv)) / 1e6,
+            status: invoiceStatus(deps.store.state, inv),
+            dueDate: inv.dueDate,
+            depositAddress: inv.depositAddress,
+            paymentUri: uri,
+            qrSvg,
+          }),
+        );
       }
 
       const editMatch = /^\/dashboard\/pots\/([^/]+)$/.exec(path);

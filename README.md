@@ -122,6 +122,11 @@ npm run m3:demo -- --key-a .self/agent-a.key --key-b .self/agent-b.key --main 0x
 
 The host needs `X402_API_KEY` (from x402.celo.org). Without it the route answers 503 and the rest of TaxPot runs normally.
 
+## Invoice links and the year-end report (M7)
+
+- **Invoices** ([`src/invoices.ts`](src/invoices.ts)). A signed-in owner creates an invoice on a pot: client, job, amount in USD₮ and an optional due date. It gets a long random link `/i/<id>` and **its own deposit address**, so a payment can only ever match its invoice. The client's page shows the amount, a QR code (EIP-681, so most Celo wallets fill in the amount) and the address. Payments are swept from the invoice address and split with the pot's plan and catch-up, exactly like the pot's own address. Status is unpaid, part-paid, paid or overpaid, from what actually arrived. Records and the report show the client and job next to each payment. Unpaid invoices can be cancelled.
+- **Year-end report** ([`src/report.ts`](src/report.ts)). From **My pots**, download PDF or CSV for one pot or all of them. It covers every payment (date, client, job, received, tax set aside, share, to you), every conversion to cNGN (USD₮ sold, cNGN, naira rate) and the plan (income, each deduction entered and claimed, chargeable income, estimated tax), with a Celoscan link on each line. It's labelled "Tax savings record. Not a tax filing, not tax advice." CSV cells are protected against spreadsheet formulas.
+
 ## Wallet sign-in and "My pots" (M6)
 
 - **Sign in with the wallet that receives your payments** (Sign-In with Ethereum, [`src/auth.ts`](src/auth.ts)). The server issues a message bound to this site and Celo, with a one-time code that expires in 5 minutes. The wallet signs it with `personal_sign`: free, no transaction. The signature is checked with the chain, so smart-contract wallets work too, and a signed HttpOnly cookie keeps the user signed in for 30 days. No passwords, no email, no outside service.
