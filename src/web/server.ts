@@ -19,11 +19,12 @@ import { getRequestListener } from "@hono/node-server";
 import type { Address } from "viem";
 import { createPot, PotInputError, type PotInput } from "../pots.js";
 import type { Pot, Store } from "../store.js";
-import { calculatorPage, dashboardPage, homePage, invoicePage, messagePage, notFoundPage, potPage, signinPage, type FormValues } from "./html.js";
+import { askPage, calculatorPage, dashboardPage, homePage, invoicePage, messagePage, notFoundPage, potPage, signinPage, type FormValues } from "./html.js";
 import QRCode from "qrcode";
 import { createInvoice, findInvoice, invoiceReceived, invoiceStatus, InvoiceInputError, paymentUri } from "../invoices.js";
 import { TOKENS } from "../lib/config.js";
 import { buildReport, reportCsv, reportPdf } from "../report.js";
+import { answer } from "../ask.js";
 import { Auth, AuthError, clearCookieHeader, sessionCookieHeader } from "../auth.js";
 import { editPlan, ownsPot, potsOwnedBy } from "../account.js";
 import { DEDUCTION_FIELDS, DeductionInputError, estimate, parseDeductions } from "../tax/deductions.js";
@@ -415,6 +416,14 @@ export function createHandler(deps: WebDeps) {
         if ("error" in r) return json(res, r.code, { error: r.error });
         const { id, depositAddress, mainWallet, taxWallet, projectedIncomeNgn } = r.pot;
         return json(res, 201, { id, depositAddress, mainWallet, taxWallet, projectedIncomeNgn, records: `/pot/${id}` });
+      }
+
+      const askMatch = /^\/pot\/([^/]+)\/ask$/.exec(path);
+      if (method === "GET" && askMatch) {
+        const r = POT_ID.test(askMatch[1]) ? potRecords(deps.store.state, askMatch[1]) : null;
+        if (!r) return html(res, 404, notFoundPage());
+        const q = (url.searchParams.get("q") ?? "").trim().slice(0, 300) || "What can you tell me?";
+        return html(res, 200, askPage(r, q, answer(r, q)));
       }
 
       const pageMatch = /^\/pot\/([^/]+)$/.exec(path);

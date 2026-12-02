@@ -183,6 +183,20 @@ describe("web: records", () => {
   });
 });
 
+describe("web: Ask TaxPot", () => {
+  it("answers from the pot's records, escapes the question, and 404s unknown pots", async () => {
+    const res = await form(good);
+    const pot = store.state.pots[0];
+    const page = await (await fetch(`${base}/pot/${pot.id}/ask?q=${encodeURIComponent("Can I claim my rent of 1.2m? <b>x</b>")}`)).text();
+    assert.match(page, /20% of the rent you pay/);
+    assert.match(page, /&lt;b&gt;x&lt;\/b&gt;/);
+    assert.match(page, /Estimates only, not tax advice/);
+    assert.equal(res.status, 303);
+    assert.match(await (await fetch(`${base}/pot/${pot.id}`)).text(), /<h2>Ask TaxPot<\/h2>/);
+    assert.equal((await fetch(`${base}/pot/pot_nope99/ask?q=hi`)).status, 404);
+  });
+});
+
 describe("web: API and health", () => {
   it("creates a pot over JSON", async () => {
     const res = await fetch(`${base}/api/pots`, {

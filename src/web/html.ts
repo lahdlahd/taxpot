@@ -7,6 +7,7 @@ import { MIN_SWEEP_USDT, SWEEP_GAS_RESERVE_USDT } from "../engine/engine.js";
 import type { Conversion, Sweep } from "../store.js";
 import { usd, type PotRecords } from "./records.js";
 import type { TrackState } from "../plan.js";
+import { SUGGESTED, type Answer } from "../ask.js";
 
 export const esc = (v: unknown) =>
   String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -250,6 +251,7 @@ ${
 <details><summary>How your rate is worked out</summary>${estimateTables(r.plan)}
 <p class="muted" style="font-size:13px;margin:10px 0 0">${r.plan.personal ? "Income and deductions are this person's, across all their Self-verified agents. " : ""}TaxPot saves ${r.ratePct.toFixed(1)}% of each payment: ${naira(r.plan.annualTaxNgn)} ÷ ${naira(r.plan.grossNgn)}. <a href="/calculator?${calcQuery(r)}">Try other numbers in the calculator</a>.</p></details>
 </div>
+${askCard(r.pot.id)}
 <div class="card"><h2>Payments</h2>
 ${
   r.payments.length
@@ -389,7 +391,7 @@ export function dashboardPage(address: string, pots: PotRecords[], notice?: { ok
       return `<div class="card" id="${esc(r.pot.id)}">
 <h2 style="display:flex;justify-content:space-between;gap:10px"><span>${esc(r.pot.label)}</span><span class="pill ${cls}">${esc(label)}</span></h2>
 <p style="margin:0">Saves <b>${r.ratePct.toFixed(1)}%</b> of each payment · received ${dollars(r.year.receivedUsd)} · tax saved ${cngn(usd(r.pot.totals.cngnSaved))}${r.plan.deductionsNgn > 0 ? ` · deductions ${naira(r.plan.deductionsNgn)}` : ""}</p>
-<p class="muted" style="margin:6px 0 0">Deposit <span class="mono">${esc(r.pot.depositAddress)}</span> · <a href="/pot/${esc(r.pot.id)}">Records</a> · 2026 report: <a href="/dashboard/report.pdf?pot=${esc(r.pot.id)}">PDF</a> · <a href="/dashboard/report.csv?pot=${esc(r.pot.id)}">CSV</a></p>
+<p class="muted" style="margin:6px 0 0">Deposit <span class="mono">${esc(r.pot.depositAddress)}</span> · <a href="/pot/${esc(r.pot.id)}">Records</a> · <a href="/pot/${esc(r.pot.id)}/ask">Ask TaxPot</a> · 2026 report: <a href="/dashboard/report.pdf?pot=${esc(r.pot.id)}">PDF</a> · <a href="/dashboard/report.csv?pot=${esc(r.pot.id)}">CSV</a></p>
 ${invoicesBlock(r)}
 ${editForm(r)}
 </div>`;
@@ -460,5 +462,30 @@ ${
 }
 <p class="muted" style="font-size:13px">This invoice is handled by TaxPot. When it's paid, TaxPot sets aside the payee's estimated Nigerian income tax in naira automatically and sends them the rest.</p>`,
     paid || v.status === "cancelled" ? [] : ["/static/invoice.js"],
+  );
+}
+
+function askBox(potId: string, q = ""): string {
+  return `<form method="get" action="/pot/${esc(potId)}/ask" style="display:flex;gap:8px;flex-wrap:wrap">
+<input name="q" maxlength="300" required value="${esc(q)}" placeholder="e.g. Can I claim my rent of ₦1.2m?" style="flex:1;min-width:220px">
+<button type="submit" style="margin:0">Ask</button></form>
+<p class="muted" style="font-size:13px;margin:8px 0 0">${SUGGESTED.map((s) => `<a href="/pot/${esc(potId)}/ask?q=${encodeURIComponent(s)}">${esc(s)}</a>`).join(" · ")}</p>`;
+}
+
+export function askCard(potId: string): string {
+  return `<div class="card"><h2>Ask TaxPot</h2>${askBox(potId)}<p class="muted" style="font-size:12px;margin:8px 0 0">Answers come from this pot's records and the 2026 rules. Estimates only, not tax advice.</p></div>`;
+}
+
+export function askPage(r: PotRecords, question: string, a: Answer): string {
+  return layout(
+    `Ask TaxPot · ${r.pot.label}`,
+    `<p class="muted" style="margin:0 0 6px"><a href="/pot/${esc(r.pot.id)}">${esc(r.pot.label)}</a></p>
+<h1>Ask TaxPot</h1>
+<div class="card">${askBox(r.pot.id, question)}</div>
+<div class="card"><p class="muted" style="margin:0 0 8px">You asked: <b>${esc(question)}</b></p>
+${a.paragraphs.map((p) => `<p>${esc(p)}</p>`).join("")}
+${a.links.length ? `<p style="margin:0">${a.links.map((l) => `<a href="${esc(l.href)}"${l.href.startsWith("http") ? ' rel="noopener"' : ""}>${esc(l.label)}</a>`).join(" · ")}</p>` : ""}
+</div>
+<div class="notice"><p><b>Estimates only, not tax advice.</b> Answers use this pot's records and the Nigeria Tax Act 2025 as TaxPot applies it. They don't know about income paid outside TaxPot. Check your position with a tax professional.</p></div>`,
   );
 }

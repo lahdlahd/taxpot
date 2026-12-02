@@ -122,6 +122,16 @@ npm run m3:demo -- --key-a .self/agent-a.key --key-b .self/agent-b.key --main 0x
 
 The host needs `X402_API_KEY` (from x402.celo.org). Without it the route answers 503 and the rest of TaxPot runs normally.
 
+## Ask TaxPot (M8)
+
+Every records page and **My pots** has an **Ask TaxPot** box ([`src/ask.ts`](src/ask.ts)). It answers from the pot's own records and the 2026 rules, so its numbers always match the records page and the report:
+- "How much tax have I saved this year?" covers totals, progress against the year's estimate, and the on-track status.
+- "Why was tax taken from my last payment?" gives that payment's split, the plan's working (income − deductions → chargeable → tax → rate), any catch-up, and a Celoscan proof link.
+- "How much would I owe if the year ended today?" works out tax on income received so far, after deductions, against what's been saved.
+- "Can I claim my rent (of ₦2.5m)?" gives the rule under NTA 2025 s.30, what's already claimed, and, when an amount is given, the new chargeable income, tax and rate.
+
+Answers are labelled "Estimates only, not tax advice".
+
 ## Invoice links and the year-end report (M7)
 
 - **Invoices** ([`src/invoices.ts`](src/invoices.ts)). A signed-in owner creates an invoice on a pot: client, job, amount in USD₮ and an optional due date. It gets a long random link `/i/<id>` and **its own deposit address**, so a payment can only ever match its invoice. The client's page shows the amount, a QR code (EIP-681, so most Celo wallets fill in the amount) and the address. Payments are swept from the invoice address and split with the pot's plan and catch-up, exactly like the pot's own address. Status is unpaid, part-paid, paid or overpaid, from what actually arrived. Records and the report show the client and job next to each payment. Unpaid invoices can be cancelled.
