@@ -382,6 +382,9 @@ describe("web: wallet sign-in and My pots", () => {
     assert.match(page, /<svg/);
     assert.match(page, new RegExp(`ethereum:0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e@42220/transfer\\?address=${inv.depositAddress}&amp;uint256=150000000`));
     assert.match(page, /Unpaid/);
+    assert.match(page, /id="copy-address"/);
+    assert.match(page, /<script src="\/static\/invoice\.js"><\/script>/);
+    assert.equal((await fetch(`${base}/static/invoice.js`)).status, 200);
     // Cancel while unpaid.
     assert.equal((await post(`/dashboard/invoices/${inv.id}/cancel`, {})).status, 303);
     assert.match(await (await fetch(`${base}/i/${inv.id}`)).text(), /cancelled. Please don't pay it/);

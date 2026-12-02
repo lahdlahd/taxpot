@@ -103,9 +103,13 @@ function clientIp(req: IncomingMessage): string {
   return first || req.socket.remoteAddress || "unknown";
 }
 
-const SIGNIN_JS = (() => {
-  let js: string | null = null;
-  return () => (js ??= readFileSync(new URL("../../public/static/signin.js", import.meta.url), "utf8"));
+const STATIC_JS = (() => {
+  const cache = new Map<string, string>();
+  return (name: "signin.js" | "invoice.js" | string) => {
+    if (name !== "signin.js" && name !== "invoice.js") throw new Error("unknown static file");
+    if (!cache.has(name)) cache.set(name, readFileSync(new URL(`../../public/static/${name}`, import.meta.url), "utf8"));
+    return cache.get(name)!;
+  };
 })();
 
 /** Host and scheme as the browser sees them (Railway terminates TLS and sets X-Forwarded-Proto). */
@@ -219,8 +223,8 @@ export function createHandler(deps: WebDeps) {
         }
       }
 
-      if (method === "GET" && path === "/static/signin.js") {
-        return send(res, 200, "text/javascript; charset=utf-8", SIGNIN_JS(), { "Cache-Control": "public, max-age=300" });
+      if (method === "GET" && (path === "/static/signin.js" || path === "/static/invoice.js")) {
+        return send(res, 200, "text/javascript; charset=utf-8", STATIC_JS(path.slice("/static/".length)), { "Cache-Control": "public, max-age=300" });
       }
 
       if (method === "GET" && path === "/signin") {

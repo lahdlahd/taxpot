@@ -452,11 +452,13 @@ ${
 <div style="width:200px;height:200px;background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px">${v.qrSvg}</div>
 <div style="flex:1;min-width:240px">
 <p style="margin:0 0 6px"><b>Send to this address</b> <span class="muted">(USD₮ on Celo only)</span></p>
-<div class="deposit">${esc(v.depositAddress)}</div>
-<p style="margin:8px 0 0"><a href="${esc(v.paymentUri)}">Open in my wallet</a> <span class="muted">· the QR code fills in the amount in most Celo wallets</span></p>
+<div class="deposit" id="pay-address">${esc(v.depositAddress)}</div>
+<button type="button" id="copy-address" style="margin-top:8px">Copy address</button>
+<p style="margin:10px 0 0"><span class="muted">On a phone: scan the QR code or</span> <a href="${esc(v.paymentUri)}">open in wallet app</a><span class="muted">. Most Celo wallets then fill in the amount.</span></p>
 </div></div>
 <p class="muted" style="font-size:13px;margin:14px 0 0">Send USD₮ on the Celo network only. Other tokens or networks sent here aren't processed. You can pay in parts; this page updates within about a minute.</p></div>`
 }
 <p class="muted" style="font-size:13px">This invoice is handled by TaxPot. When it's paid, TaxPot sets aside the payee's estimated Nigerian income tax in naira automatically and sends them the rest.</p>`,
+    paid || v.status === "cancelled" ? [] : ["/static/invoice.js"],
   );
 }
