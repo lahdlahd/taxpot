@@ -132,6 +132,8 @@ Every records page and **My pots** has an **Ask TaxPot** box ([`src/ask.ts`](src
 
 Answers are labelled "Estimates only, not tax advice".
 
+**Ask the AI (paid over x402, through buy).** A signed-in owner can press **Ask the AI instead** for any other question ([`src/ai.ts`](src/ai.ts)). TaxPot buys one chat completion from Cencori through [buy](https://usebuy.ai), Celo's agent marketplace, for **$0.01**, paying from the agent wallet over x402 (v1 on Celo). It pays in USD₮ only, never more than 2 cents per question. The model sees a short summary of the pot and the 2026 rules, never keys or wallet addresses, and each answer links to its x402 payment on Celoscan. Limits: 10 questions per account per day and 100 per day overall. Visitors and crawlers can't trigger a payment, because it's a POST that only the owner can make. The feature is off unless `AI_ENABLED=yes`. `npm run ai:check` makes one paid test call.
+
 ## Invoice links and the year-end report (M7)
 
 - **Invoices** ([`src/invoices.ts`](src/invoices.ts)). A signed-in owner creates an invoice on a pot: client, job, amount in USD₮ and an optional due date. It gets a long random link `/i/<id>` and **its own deposit address**, so a payment can only ever match its invoice. The client's page shows the amount, a QR code (EIP-681, so most Celo wallets fill in the amount) and the address. Payments are swept from the invoice address and split with the pot's plan and catch-up, exactly like the pot's own address. Status is unpaid, part-paid, paid or overpaid, from what actually arrived. Records and the report show the client and job next to each payment. Unpaid invoices can be cancelled.

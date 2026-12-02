@@ -23,7 +23,8 @@
     "pot:list": "tsx scripts/pot-list.ts",
     "erc8004:register": "tsx scripts/erc8004-register.ts",
     "start": "node --import tsx src/main.ts",
-    "m3:demo": "tsx scripts/m3-demo.ts"
+    "m3:demo": "tsx scripts/m3-demo.ts",
+    "ai:check": "tsx scripts/ai-check.ts"
   },
   "dependencies": {
     "@celo/attribution-tags": "^0.7.0",

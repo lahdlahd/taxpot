@@ -476,7 +476,28 @@ export function askCard(potId: string): string {
   return `<div class="card"><h2>Ask TaxPot</h2>${askBox(potId)}<p class="muted" style="font-size:12px;margin:8px 0 0">Answers come from this pot's records and the 2026 rules. Estimates only, not tax advice.</p></div>`;
 }
 
-export function askPage(r: PotRecords, question: string, a: Answer): string {
+export interface AiView {
+  /** "owner": show the AI button; "signin": tell them to sign in; "off": AI not configured. */
+  mode: "owner" | "signin" | "off";
+  answer?: { paragraphs: string[]; paymentTx?: string };
+  error?: string;
+}
+
+function aiBlock(r: PotRecords, question: string, ai: AiView): string {
+  if (ai.answer) {
+    return `<div class="card"><h2>AI answer</h2>${ai.answer.paragraphs.map((p) => `<p>${esc(p)}</p>`).join("")}
+<p class="muted" style="font-size:13px;margin:0">Answered by an AI model bought through buy on Celo for $0.01, paid by TaxPot over x402${ai.answer.paymentTx ? ` (<a href="https://celoscan.io/tx/${esc(ai.answer.paymentTx)}" rel="noopener">payment</a>)` : ""}. It sees this pot's summary and the 2026 rules only.</p></div>`;
+  }
+  if (ai.error) return `<div class="err" style="margin-bottom:18px">${esc(ai.error)}</div>`;
+  if (ai.mode === "owner") {
+    return `<form method="post" action="/pot/${esc(r.pot.id)}/ask-ai" style="margin:-6px 0 18px"><input type="hidden" name="q" value="${esc(question)}">
+<button type="submit" style="margin:0">Ask the AI instead</button> <span class="muted" style="font-size:13px">TaxPot pays $0.01 for it on Celo, over x402. Up to 10 a day.</span></form>`;
+  }
+  if (ai.mode === "signin") return `<p class="muted" style="font-size:13px;margin:-6px 0 18px">Owners can also ask an AI anything about their pot: <a href="/signin">sign in with the main wallet</a>.</p>`;
+  return "";
+}
+
+export function askPage(r: PotRecords, question: string, a: Answer, ai: AiView = { mode: "off" }): string {
   return layout(
     `Ask TaxPot · ${r.pot.label}`,
     `<p class="muted" style="margin:0 0 6px"><a href="/pot/${esc(r.pot.id)}">${esc(r.pot.label)}</a></p>
@@ -486,6 +507,7 @@ export function askPage(r: PotRecords, question: string, a: Answer): string {
 ${a.paragraphs.map((p) => `<p>${esc(p)}</p>`).join("")}
 ${a.links.length ? `<p style="margin:0">${a.links.map((l) => `<a href="${esc(l.href)}"${l.href.startsWith("http") ? ' rel="noopener"' : ""}>${esc(l.label)}</a>`).join(" · ")}</p>` : ""}
 </div>
+${aiBlock(r, question, ai)}
 <div class="notice"><p><b>Estimates only, not tax advice.</b> Answers use this pot's records and the Nigeria Tax Act 2025 as TaxPot applies it. They don't know about income paid outside TaxPot. Check your position with a tax professional.</p></div>`,
   );
 }

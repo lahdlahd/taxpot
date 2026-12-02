@@ -4,7 +4,8 @@ import type { AddressInfo } from "node:net";
 import { after, before, beforeEach, describe, it } from "node:test";
 import { getAddress, type Address } from "viem";
 import { Store } from "../store.js";
-import { createHandler, type AgentStatus } from "./server.js";
+import { createHandler, type AgentStatus, type WebDeps } from "./server.js";
+import { AiBudget } from "../ai.js";
 import { Auth } from "../auth.js";
 import { verifyMessage } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
@@ -25,9 +26,9 @@ let store: Store;
 let server: Server;
 let base: string;
 let handler: ReturnType<typeof createHandler>;
-function fresh(maxPots = 300, createsPerHour = 5, auth: Auth | null = null) {
+function fresh(maxPots = 300, createsPerHour = 5, auth: Auth | null = null, ai: WebDeps["ai"] = null) {
   store = new Store(null);
-  handler = createHandler({ store, derive: fakeDeposit, status: () => status, maxPots, createsPerHour, auth });
+  handler = createHandler({ store, derive: fakeDeposit, status: () => status, maxPots, createsPerHour, auth, ai });
 }
 
 function form(fields: Record<string, string>, ip = "1.1.1.1") {
@@ -448,6 +449,45 @@ describe("web: wallet sign-in and My pots", () => {
     assert.equal((await fetch(`${base}/dashboard/report.pdf?pot=${mine.id}`, { headers: { cookie: theirs } })).status, 404);
     // Payments page labels the client.
     assert.match(await (await fetch(`${base}/pot/${mine.id}`)).text(), /=Bola Studios: Logo, 3 concepts/);
+  });
+
+  it("Ask the AI: owners only, by POST; the answer is escaped and shows its x402 payment", async () => {
+    const calls: string[] = [];
+    let fail = false;
+    const ai = {
+      budget: new AiBudget(),
+      ask: async (_s: string, user: string) => {
+        calls.push(user);
+        if (fail) throw new Error("down");
+        return { text: "Rent relief is 20%.\n\n<script>x</script> Estimate only, not tax advice.", paymentTx: "0xfeed" };
+      },
+    };
+    fresh(300, 5, auth(), ai);
+    const mine = await makePot(owner.address, "Mine");
+    const ownerCookie = await signIn();
+    const visitor = await (await fetch(`${base}/pot/${mine.id}/ask?q=tell%20me%20a%20joke`)).text();
+    assert.match(visitor, /sign in with the main wallet/);
+    assert.doesNotMatch(visitor, /Ask the AI instead/);
+    const ownerPage = await (await fetch(`${base}/pot/${mine.id}/ask?q=tell%20me%20a%20joke`, { headers: { cookie: ownerCookie } })).text();
+    assert.match(ownerPage, /Ask the AI instead/);
+    const post = (cookie: string | null, q: string) =>
+      fetch(`${base}/pot/${mine.id}/ask-ai`, { method: "POST", headers: { ...(cookie ? { cookie } : {}), origin: base, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ q }).toString() });
+    assert.equal((await post(null, "hi")).status, 403);
+    assert.equal((await post(await signIn(stranger), "hi")).status, 403);
+    assert.equal(calls.length, 0, "nobody but the owner reaches the paid AI");
+    const res = await post(ownerCookie, "Can I claim rent?");
+    assert.equal(res.status, 200);
+    const page = await res.text();
+    assert.match(page, /Rent relief is 20%\./);
+    assert.match(page, /&lt;script&gt;x&lt;\/script&gt;/);
+    assert.match(page, /celoscan\.io\/tx\/0xfeed/);
+    assert.match(calls[0], /Projected yearly income ₦5000000/);
+    assert.match(calls[0], /Question: Can I claim rent\?/);
+    assert.doesNotMatch(calls[0], new RegExp(owner.address, "i"), "no wallet addresses sent to the AI");
+    fail = true;
+    const down = await post(ownerCookie, "again?");
+    assert.equal(down.status, 502);
+    assert.match(await down.text(), /didn&#39;t answer just now/);
   });
 
   it("signs out", async () => {

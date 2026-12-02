@@ -25,6 +25,7 @@ import { createInvoice, findInvoice, invoiceReceived, invoiceStatus, InvoiceInpu
 import { TOKENS } from "../lib/config.js";
 import { buildReport, reportCsv, reportPdf } from "../report.js";
 import { answer } from "../ask.js";
+import { recordsContext, systemPrompt, type AiAsk, type AiBudget } from "../ai.js";
 import { Auth, AuthError, clearCookieHeader, sessionCookieHeader } from "../auth.js";
 import { editPlan, ownsPot, potsOwnedBy } from "../account.js";
 import { DEDUCTION_FIELDS, DeductionInputError, estimate, parseDeductions } from "../tax/deductions.js";
@@ -53,6 +54,8 @@ export interface WebDeps {
   x402?: (req: IncomingMessage, res: ServerResponse) => unknown;
   /** Wallet sign-in; null/absent when SESSION_SECRET isn't set (sign-in pages say so). */
   auth?: Auth | null;
+  /** Paid AI answers for owners (M8); null/absent when not switched on. */
+  ai?: { ask: AiAsk; budget: AiBudget } | null;
 }
 
 /** Adapts a Hono app (the x402 service) to Node's http handler. */
@@ -423,7 +426,31 @@ export function createHandler(deps: WebDeps) {
         const r = POT_ID.test(askMatch[1]) ? potRecords(deps.store.state, askMatch[1]) : null;
         if (!r) return html(res, 404, notFoundPage());
         const q = (url.searchParams.get("q") ?? "").trim().slice(0, 300) || "What can you tell me?";
-        return html(res, 200, askPage(r, q, answer(r, q)));
+        const mode = !deps.ai ? "off" : ownsPot(r.pot, signedIn(req)) ? "owner" : "signin";
+        return html(res, 200, askPage(r, q, answer(r, q), { mode }));
+      }
+
+      const askAiMatch = /^\/pot\/([^/]+)\/ask-ai$/.exec(path);
+      if (method === "POST" && askAiMatch) {
+        const r = POT_ID.test(askAiMatch[1]) ? potRecords(deps.store.state, askAiMatch[1]) : null;
+        if (!r) return html(res, 404, notFoundPage());
+        const address = signedIn(req);
+        if (!deps.ai || !address || !ownsPot(r.pot, address)) return html(res, 403, messagePage("Not allowed", "Only the pot's owner, signed in, can ask the AI."));
+        if (!sameOrigin(req)) return html(res, 403, messagePage("Refused", "Cross-site request refused."));
+        const q = (new URLSearchParams(await readBody(req)).get("q") ?? "").trim().slice(0, 300);
+        if (!q) return html(res, 400, messagePage("No question", "Type a question first."));
+        const base = answer(r, q);
+        const blocked = deps.ai.budget.take(address);
+        if (blocked) return html(res, 429, askPage(r, q, base, { mode: "owner", error: blocked }));
+        try {
+          const reply = await deps.ai.ask(systemPrompt(), `${recordsContext(r)}\n\nQuestion: ${q}`);
+          const paragraphs = reply.text.split(/\n{2,}|\n/).map((x) => x.trim()).filter(Boolean).slice(0, 12);
+          return html(res, 200, askPage(r, q, base, { mode: "owner", answer: { paragraphs, paymentTx: reply.paymentTx } }));
+        } catch (e) {
+          deps.ai.budget.giveBack(address);
+          console.error(`ask-ai failed: ${e}`);
+          return html(res, 502, askPage(r, q, base, { mode: "owner", error: "The AI service didn't answer just now. The answer above is from your records; try the AI again in a minute." }));
+        }
       }
 
       const pageMatch = /^\/pot\/([^/]+)$/.exec(path);
