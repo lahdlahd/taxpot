@@ -36,6 +36,7 @@ test("pays buy's v1 offer in USD₮, not the USDC default, and returns the answe
   assert.equal(seen.payment.payload.authorization.value, "10000");
   assert.equal(seen.payment.payload.authorization.to.toLowerCase(), PAY_TO.toLowerCase());
   assert.equal(seen.body.model, "maximo-atlas-1.3");
+  assert.ok([256, 1024, 4096].includes(seen.body.max_tokens), "buy's Cencori service only accepts 256, 1024 or 4096");
   assert.equal(seen.body.messages[1].content, "Can I claim my rent?");
 });
 
