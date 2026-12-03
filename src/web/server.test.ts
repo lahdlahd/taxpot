@@ -221,6 +221,20 @@ describe("web: API and health", () => {
   it("serves the ERC-8004 card", async () => {
     const body = await (await fetch(`${base}/agent.json`)).json();
     assert.equal(body.registrations[0].agentId, 10160);
+    assert.equal(body.x402Support, true);
+  });
+
+  it("lists every public page in the card's services, and each one is served", async () => {
+    const body = await (await fetch(`${base}/agent.json`)).json();
+    const names = body.services.map((s: { name: string }) => s.name);
+    for (const n of ["web", "calculator", "signin", "dashboard", "x402", "source"]) assert.ok(names.includes(n), n);
+    const live = "https://taxpot-production.up.railway.app";
+    for (const s of body.services as { name: string; endpoint: string }[]) {
+      if (s.name === "source" || s.name === "x402") continue;
+      assert.ok(s.endpoint.startsWith(live), s.name);
+      const res = await fetch(base + (s.endpoint.slice(live.length) || "/"), { redirect: "manual" });
+      assert.ok(res.status === 200 || res.status === 303 || res.status === 302, `${s.name} → ${res.status}`);
+    }
   });
 });
 

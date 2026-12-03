@@ -12,6 +12,14 @@
       "endpoint": "https://taxpot-production.up.railway.app/calculator"
     },
     {
+      "name": "signin",
+      "endpoint": "https://taxpot-production.up.railway.app/signin"
+    },
+    {
+      "name": "dashboard",
+      "endpoint": "https://taxpot-production.up.railway.app/dashboard"
+    },
+    {
       "name": "x402",
       "endpoint": "https://taxpot-production.up.railway.app/x402/save-my-tax"
     },
