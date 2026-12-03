@@ -50,11 +50,44 @@ after(() => server.close());
 beforeEach(() => fresh());
 
 describe("web: setup page", () => {
-  it("serves the form with the notices", async () => {
+  it("landing page explains the product and links to the app, without the form", async () => {
     const res = await fetch(base);
     assert.equal(res.status, 200);
     const body = await res.text();
-    assert.match(body, /<form method="post" action="\/pots">/);
+    assert.match(body, /Get paid in USD₮\. Your tax <em>saves itself<\/em> in naira\./);
+    assert.match(body, /id="how"/);
+    assert.match(body, /href="\/dashboard">Open the app/);
+    assert.match(body, /href="\/calculator"/);
+    assert.match(body, /₦86,400/);
+    assert.doesNotMatch(body, /<form method="post" action="\/pots">/);
+    assert.match(body, /<script src="\/static\/ui\.js"><\/script>/);
+  });
+
+  it("old prefilled links on / redirect to /new, keeping the query", async () => {
+    const res = await fetch(`${base}/?main=0xabc&income=5000000`, { redirect: "manual" });
+    assert.equal(res.status, 303);
+    assert.equal(res.headers.get("location"), "/new?main=0xabc&income=5000000");
+  });
+
+  it("serves the design-system assets and QR codes", async () => {
+    const font = await fetch(`${base}/static/fonts/inter-latin.woff2`);
+    assert.equal(font.status, 200);
+    assert.equal(font.headers.get("content-type"), "font/woff2");
+    assert.equal((await fetch(`${base}/static/ui.js`)).status, 200);
+    assert.equal((await fetch(`${base}/static/../server.ts`)).status, 404);
+    const qr = await fetch(`${base}/qr/${MAIN}.svg`);
+    assert.equal(qr.status, 200);
+    assert.equal(qr.headers.get("content-type"), "image/svg+xml");
+    assert.match(await qr.text(), /^<svg/);
+    assert.equal((await fetch(`${base}/qr/0x1234.svg`)).status, 404);
+  });
+
+  it("serves the form with the notices", async () => {
+    const res = await fetch(`${base}/new`);
+    assert.equal(res.status, 200);
+    const body = await res.text();
+    assert.match(body, /<form class="card" method="post" action="\/pots"/);
+    assert.match(res.headers.get("content-security-policy") ?? "", /font-src 'self'/);
     assert.match(body, /Not tax advice/);
     assert.match(body, /briefly holds your money/);
     assert.match(res.headers.get("content-security-policy") ?? "", /default-src 'none'/);
@@ -260,7 +293,7 @@ describe("web: calculator and deductions", () => {
     assert.match(page, /−₦300,000/);
     assert.match(page, /Chargeable income<\/td><td class="num">₦4,300,000/);
     assert.match(page, /11\.3% of your income/);
-    assert.match(page, /href="\/\?income=5000000&amp;rentPaidNgn=1500000&amp;pensionNgn=400000"/);
+    assert.match(page, /href="\/new\?income=5000000&amp;rentPaidNgn=1500000&amp;pensionNgn=400000"/);
   });
 
   it("caps rent relief at ₦500,000", async () => {
@@ -275,9 +308,9 @@ describe("web: calculator and deductions", () => {
   });
 
   it("prefills the setup form from the calculator's link", async () => {
-    const page = await (await fetch(`${base}/?income=5000000&rentPaidNgn=1500000`)).text();
+    const page = await (await fetch(`${base}/new?income=5000000&rentPaidNgn=1500000`)).text();
     assert.match(page, /id="income" name="income"[^>]*value="5000000"/);
-    assert.match(page, /<details open>/);
+    assert.match(page, /id="rentPaidNgn" name="rentPaidNgn"[^>]*value="1500000"/);
   });
 
   it("creates a pot with deductions, and its rate reflects them", async () => {
@@ -462,7 +495,7 @@ describe("web: wallet sign-in and My pots", () => {
     const theirs = await signIn(stranger);
     assert.equal((await fetch(`${base}/dashboard/report.pdf?pot=${mine.id}`, { headers: { cookie: theirs } })).status, 404);
     // Payments page labels the client.
-    assert.match(await (await fetch(`${base}/pot/${mine.id}`)).text(), /=Bola Studios: Logo, 3 concepts/);
+    assert.match(await (await fetch(`${base}/pot/${mine.id}`)).text(), /=Bola Studios<span class="cell-sub">Logo, 3 concepts/);
   });
 
   it("Ask the AI: owners only, by POST; the answer is escaped and shows its x402 payment", async () => {

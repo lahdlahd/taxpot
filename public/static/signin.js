@@ -6,7 +6,9 @@
   if (!btn || !out) return;
   function say(text, bad) {
     out.textContent = text;
-    out.className = bad ? "err" : "muted";
+    out.className = "small";
+    out.style.color = bad ? "#B91C1C" : "#5E6B64";
+    out.setAttribute("role", bad ? "alert" : "status");
   }
   function toHex(text) {
     var bytes = new TextEncoder().encode(text);
@@ -24,7 +26,7 @@
   btn.addEventListener("click", async function () {
     var eth = window.ethereum;
     if (!eth) {
-      say("No wallet found in this browser. Open this page inside MiniPay or the MetaMask app, or install the MetaMask extension.", true);
+      say("No wallet found in this browser. Open this page inside your wallet app (MetaMask, Zerion), or install the MetaMask extension.", true);
       return;
     }
     btn.disabled = true;

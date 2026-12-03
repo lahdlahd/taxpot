@@ -1,7 +1,9 @@
 /**
  * TaxPot's web server: setup page, per-pot records, JSON API and health. Node's http module only.
  *
- *   GET  /               setup page (fields can be prefilled from the query string, e.g. from the calculator)
+ *   GET  /               landing page (old prefilled links like /?income=… redirect to /new)
+ *   GET  /new            create a pot (fields can be prefilled from the query string, e.g. from the calculator)
+ *   GET  /qr/:addr.svg   QR code for a Celo address (image)
  *   GET  /calculator     free public 2026 tax calculator (query: income + deductions)
  *   POST /pots           create a pot from the form, then redirect to its records page
  *   GET  /pot/:id        records page
@@ -19,7 +21,7 @@ import { getRequestListener } from "@hono/node-server";
 import type { Address } from "viem";
 import { createPot, PotInputError, type PotInput } from "../pots.js";
 import type { Pot, Store } from "../store.js";
-import { askPage, calculatorPage, dashboardPage, homePage, invoicePage, messagePage, notFoundPage, potPage, signinPage, type FormValues } from "./html.js";
+import { askPage, calculatorPage, dashboardPage, invoicePage, landingPage, messagePage, newPotPage, notFoundPage, potPage, signinPage, type FormValues } from "./html.js";
 import QRCode from "qrcode";
 import { createInvoice, findInvoice, invoiceReceived, invoiceStatus, InvoiceInputError, paymentUri } from "../invoices.js";
 import { TOKENS } from "../lib/config.js";
@@ -31,6 +33,7 @@ import { editPlan, ownsPot, potsOwnedBy } from "../account.js";
 import { DEDUCTION_FIELDS, DeductionInputError, estimate, parseDeductions } from "../tax/deductions.js";
 import { MAX_INCOME_NGN } from "../pots.js";
 import { potRecords } from "./records.js";
+import { LOGO_SVG } from "./ui.js";
 
 export interface AgentStatus {
   startedAt: string;
@@ -67,7 +70,7 @@ const INVOICE_ID = /^inv_[A-Za-z0-9_-]{10,40}$/;
 
 const SECURITY_HEADERS = {
   "Content-Security-Policy":
-    "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+    "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; img-src 'self'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "no-referrer",
 };
@@ -107,14 +110,24 @@ function clientIp(req: IncomingMessage): string {
   return first || req.socket.remoteAddress || "unknown";
 }
 
-const STATIC_JS = (() => {
-  const cache = new Map<string, string>();
-  return (name: "signin.js" | "invoice.js" | string) => {
-    if (name !== "signin.js" && name !== "invoice.js") throw new Error("unknown static file");
-    if (!cache.has(name)) cache.set(name, readFileSync(new URL(`../../public/static/${name}`, import.meta.url), "utf8"));
+const STATIC_FILES: Record<string, string> = {
+  "signin.js": "text/javascript; charset=utf-8",
+  "invoice.js": "text/javascript; charset=utf-8",
+  "ui.js": "text/javascript; charset=utf-8",
+  "fonts/inter-latin.woff2": "font/woff2",
+  "fonts/inter-latin-ext.woff2": "font/woff2",
+  "fonts/OFL.txt": "text/plain; charset=utf-8",
+};
+const STATIC = (() => {
+  const cache = new Map<string, Buffer>();
+  return (name: string): Buffer => {
+    if (!(name in STATIC_FILES)) throw new Error("unknown static file");
+    if (!cache.has(name)) cache.set(name, readFileSync(new URL(`../../public/static/${name}`, import.meta.url)));
     return cache.get(name)!;
   };
 })();
+const FORM_KEYS = ["label", "income", "main", "tax", ...DEDUCTION_FIELDS.map((f) => f.key)];
+const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 
 /** Host and scheme as the browser sees them (Railway terminates TLS and sets X-Forwarded-Proto). */
 function origin(req: IncomingMessage): { host: string; scheme: "http" | "https" } {
@@ -210,7 +223,26 @@ export function createHandler(deps: WebDeps) {
         return json(res, 404, { error: "Not found" });
       }
 
-      if (method === "GET" && path === "/") return html(res, 200, homePage(formFromQuery(url.searchParams)));
+      if (method === "GET" && path === "/") {
+        // Old links prefilled the setup form on the home page; the form now lives at /new.
+        if (FORM_KEYS.some((k) => url.searchParams.has(k))) {
+          res.writeHead(303, { Location: `/new${url.search}`, ...SECURITY_HEADERS });
+          return void res.end();
+        }
+        return html(res, 200, landingPage());
+      }
+
+      if (method === "GET" && (path === "/favicon.svg" || path === "/favicon.ico")) {
+        return send(res, 200, "image/svg+xml", LOGO_SVG, { "Cache-Control": "public, max-age=86400" });
+      }
+
+      if (method === "GET" && path === "/new") return html(res, 200, newPotPage(formFromQuery(url.searchParams)));
+
+      const qrMatch = /^\/qr\/(0x[0-9a-fA-F]{40})\.svg$/.exec(path);
+      if (method === "GET" && qrMatch && ADDRESS.test(qrMatch[1])) {
+        const svg = await QRCode.toString(qrMatch[1], { type: "svg", margin: 1, errorCorrectionLevel: "M" });
+        return send(res, 200, "image/svg+xml", svg, { "Cache-Control": "public, max-age=86400" });
+      }
 
       if (method === "GET" && path === "/calculator") {
         const values = formFromQuery(url.searchParams);
@@ -227,8 +259,14 @@ export function createHandler(deps: WebDeps) {
         }
       }
 
-      if (method === "GET" && (path === "/static/signin.js" || path === "/static/invoice.js")) {
-        return send(res, 200, "text/javascript; charset=utf-8", STATIC_JS(path.slice("/static/".length)), { "Cache-Control": "public, max-age=300" });
+      if (method === "GET" && path.startsWith("/static/") && path.slice("/static/".length) in STATIC_FILES) {
+        const name = path.slice("/static/".length);
+        res.writeHead(200, {
+          "Content-Type": STATIC_FILES[name],
+          "Cache-Control": name.startsWith("fonts/") ? "public, max-age=31536000, immutable" : "public, max-age=300",
+          ...SECURITY_HEADERS,
+        });
+        return void res.end(STATIC(name));
       }
 
       if (method === "GET" && path === "/signin") {
@@ -401,7 +439,7 @@ export function createHandler(deps: WebDeps) {
         const form = Object.fromEntries(new URLSearchParams(await readBody(req))) as FormValues;
         const input = { label: form.label ?? "", income: form.income ?? "", main: form.main ?? "", tax: form.tax ?? "", deductions: form };
         const r = tryCreate(input, clientIp(req));
-        if ("error" in r) return html(res, r.code, homePage(form, r.error));
+        if ("error" in r) return html(res, r.code, newPotPage(form, r.error));
         res.writeHead(303, { Location: `/pot/${r.pot.id}?new=1`, ...SECURITY_HEADERS });
         return void res.end();
       }

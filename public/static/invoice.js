@@ -5,9 +5,11 @@
   if (!btn || !addr) return;
   btn.addEventListener("click", function () {
     var text = addr.textContent.trim();
+    var label = btn.innerHTML;
     var done = function () {
+      if (window.taxpotToast) window.taxpotToast("Address copied");
       btn.textContent = "Copied";
-      setTimeout(function () { btn.textContent = "Copy address"; }, 2000);
+      setTimeout(function () { btn.innerHTML = label; }, 2000);
     };
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, function () {});
     else {
