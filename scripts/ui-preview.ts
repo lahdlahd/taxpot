@@ -7,6 +7,8 @@ import { getAddress, type Address } from "viem";
 import { Store } from "../src/store.js";
 import { createHandler } from "../src/web/server.js";
 import { createInvoice } from "../src/invoices.js";
+import { Auth } from "../src/auth.js";
+import { writeFileSync } from "node:fs";
 
 const derive = (i: number) => getAddress(`0x${(0xd000 + i).toString(16).padStart(40, "0")}`) as Address;
 const store = new Store(null);
@@ -46,9 +48,13 @@ store.state.conversions.push(
     createdAt: "2026-12-02T09:31:05.000Z", updatedAt: "2026-12-02T09:31:12.000Z",
   } as never,
 );
+// Preview-only session for the demo wallet (never used outside this local script).
+const auth = new Auth("p".repeat(40), async () => false);
+writeFileSync("/tmp/preview-session.txt", auth.session(store.state.pots[0].mainWallet as Address));
 const handler = createHandler({
   store,
   derive,
+  auth,
   status: () => ({ startedAt: new Date().toISOString(), agentAddress: "0x4279AbE1374780b0725D2c3fA0540ED5e66b68F7", tag: "celo_preview", floatUsdt: "0.45", lastTickAt: null, lastTickError: null }),
 });
 const port = Number(process.argv[2] ?? 4310);

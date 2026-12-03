@@ -125,7 +125,7 @@ export const CSS = `
 }
 *{box-sizing:border-box}html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
 body{margin:0;font:400 16px/1.55 var(--font);color:var(--ink);background:var(--bg);font-feature-settings:"cv11","ss01";-webkit-font-smoothing:antialiased}
-img,svg{display:block}.ic{display:inline-block;flex:none;vertical-align:middle}
+img,svg{display:block}.ic{display:inline-block;flex:none;vertical-align:middle}.ic.rot{transform:rotate(90deg)}
 a{color:var(--green-text);text-decoration-thickness:1px;text-underline-offset:2px}a:hover{color:var(--green-hover)}
 :focus-visible{outline:3px solid rgba(14,159,90,.55);outline-offset:2px;border-radius:6px}
 h1,h2,h3{letter-spacing:-.02em;margin:0;line-height:1.15}
@@ -363,6 +363,10 @@ details.more>.more-b{padding:0 var(--s4) var(--s4)}
 // ---------- public layout ----------
 export interface LayoutOpts {
   scripts?: string[];
+  /** Extra CSS appended after the base styles (the app shell). */
+  extraCss?: string;
+  /** Toast shown on load (after a redirect). */
+  toast?: string;
   /** Dark top bar (landing hero). */
   dark?: boolean;
   description?: string;
@@ -381,7 +385,7 @@ ${NAV_ITEMS.map((n) => `<a class="navlink" href="${n.href}">${n.label}</a>`).joi
 <a class="btn btn-primary btn-sm" href="/dashboard">Open the app ${icon("arrowRight", 16)}</a>
 <details class="navmenu"><summary class="iconbtn" aria-label="Menu">${icon("menu", 22)}</summary><div class="menu">
 ${NAV_ITEMS.map((n) => `<a href="${n.href}">${icon(n.ic, 18)}${n.label}</a>`).join("")}
-<a href="/new">${icon("plus", 18)}Create a pot</a><a href="${REPO}" rel="noopener">${icon("code", 18)}Source on GitHub</a>
+<a href="/dashboard/new">${icon("plus", 18)}Create a pot</a><a href="${REPO}" rel="noopener">${icon("code", 18)}Source on GitHub</a>
 </div></details>
 </nav></div></header>`;
 }
@@ -398,7 +402,7 @@ export function shell(title: string, inner: string, opts: LayoutOpts = {}): stri
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>${esc(title)}</title><meta name="description" content="${esc(opts.description ?? "TaxPot saves a Nigerian freelancer's income tax automatically, in naira, the moment they're paid in USD₮ on Celo.")}">
 <meta name="theme-color" content="#0E1512"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="preload" href="/static/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
-<style>${CSS}</style></head><body><a class="skip" href="#main">Skip to content</a>
+<style>${CSS}${opts.extraCss ?? ""}</style></head><body${opts.toast ? ` data-toast="${esc(opts.toast)}"` : ""}><a class="skip" href="#main">Skip to content</a>
 ${inner}
 ${TOAST}${scripts.map((s) => `<script src="${esc(s)}"></script>`).join("")}</body></html>`;
 }

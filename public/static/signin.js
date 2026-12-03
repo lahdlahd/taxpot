@@ -44,7 +44,8 @@
       var signature = await eth.request({ method: "personal_sign", params: [toHex(c.message), address] });
       var v = await post("/auth/verify", { message: c.message, signature: signature });
       say("Signed in. Opening your dashboard…");
-      window.location.href = v.redirect || "/dashboard";
+      var next = btn.getAttribute("data-next") || "";
+      window.location.href = /^\/dashboard(\/[a-z]+)?$/.test(next) ? next : v.redirect || "/dashboard";
     } catch (e) {
       var msg = (e && (e.message || e.reason)) || String(e);
       if (e && e.code === 4001) msg = "You cancelled the signature. Nothing was sent.";

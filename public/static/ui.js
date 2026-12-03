@@ -44,6 +44,12 @@
       else copyText(url, function () { toast("Link copied"); });
       return;
     }
+    var closer = e.target.closest && e.target.closest("[data-close-drawer]");
+    if (closer) {
+      var d = closer.closest("details");
+      if (d) d.removeAttribute("open");
+      return;
+    }
     // Close open popovers and menus when tapping elsewhere.
     document.querySelectorAll("details.qrpop[open], details.navmenu[open], details.acct[open]").forEach(function (d) {
       if (!d.contains(e.target)) d.removeAttribute("open");

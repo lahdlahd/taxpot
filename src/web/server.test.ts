@@ -355,6 +355,85 @@ describe("web: wallet sign-in and My pots", () => {
     return store.state.pots.find((p) => p.label === label)!;
   }
 
+  it("app pages: each feature has its own page, signed in; signed out goes to Connect wallet", async () => {
+    fresh(300, 5, auth());
+    const mine = await makePot(owner.address, "Mine");
+    const cookie = await signIn();
+    const get = async (path: string) => {
+      const r = await fetch(`${base}${path}`, { headers: { cookie } });
+      assert.equal(r.status, 200, path);
+      return r.text();
+    };
+    const dash = await get("/dashboard");
+    assert.match(dash, /aria-current="page"[^>]*>.*Dashboard/s);
+    assert.match(dash, /Am I on track\?/);
+    assert.match(dash, /Quick actions/);
+    assert.match(dash, /class="bottomnav"/);
+    assert.match(dash, /action="\/auth\/signout"/);
+    for (const [path, text] of [
+      ["/dashboard/pots", /Deposit address/],
+      ["/dashboard/payments", /No payments yet/],
+      ["/dashboard/invoices", /No invoices yet/],
+      ["/dashboard/deductions", /Keep receipts for every deduction you claim/],
+      ["/dashboard/ask", /Suggested questions/],
+      ["/dashboard/report", /Download PDF/],
+      ["/dashboard/help", /How it works/],
+      ["/dashboard/new", /<form class="card" method="post" action="\/pots"/],
+      ["/calculator", /class="side"/],
+    ] as const) assert.match(await get(path), text, path);
+    // Main wallet prefilled with the signed-in wallet on Create a pot.
+    assert.match(await get("/dashboard/new"), new RegExp(`id="main" name="main"[^>]*value="${owner.address}"`));
+    // Ask answers from the pot's records.
+    assert.match(await get(`/dashboard/ask?pot=${mine.id}&q=How%20much%20have%20I%20saved%3F`), /qa-q/);
+    // Signed out: Connect wallet, then back to the page asked for.
+    const out = await fetch(`${base}/dashboard/invoices`, { redirect: "manual" });
+    assert.equal(out.headers.get("location"), "/signin?next=%2Fdashboard%2Finvoices");
+    assert.match(await (await fetch(`${base}/signin?next=/dashboard/invoices`)).text(), /data-next="\/dashboard\/invoices"/);
+    assert.match(await (await fetch(`${base}/signin?next=https://evil.test`)).text(), /data-next="\/dashboard"/);
+    // Help works without signing in.
+    assert.equal((await fetch(`${base}/dashboard/help`)).status, 200);
+  });
+
+  it("creates invoices from the Invoices page (pot chosen in the form), owners only", async () => {
+    fresh(300, 5, auth());
+    const mine = await makePot(owner.address, "Mine");
+    const theirs = await makePot(stranger.address, "Theirs");
+    const cookie = await signIn();
+    const post = (body: Record<string, string>) =>
+      fetch(`${base}/dashboard/invoices`, { method: "POST", redirect: "manual", headers: { cookie, origin: base, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(body).toString() });
+    const res = await post({ pot: mine.id, clientName: "Kemi", description: "Brand refresh", amount: "25" });
+    assert.equal(res.status, 303);
+    const inv = store.state.invoices!.find((i) => i.clientName === "Kemi")!;
+    assert.equal(res.headers.get("location"), `/dashboard/invoices?invoice=${inv.id}`);
+    const page = await (await fetch(`${base}${res.headers.get("location")}`, { headers: { cookie } })).text();
+    assert.match(page, /Kemi/);
+    assert.match(page, new RegExp(`data-copy="http://[^"]+/i/${inv.id}"`));
+    assert.equal((await post({ pot: theirs.id, clientName: "X", description: "Y", amount: "25" })).status, 404);
+    assert.equal((await post({ pot: mine.id, clientName: "X", description: "Y", amount: "1" })).status, 400);
+  });
+
+  it("live estimate for the Deductions preview: read-only, validated", async () => {
+    const ok = await fetch(`${base}/api/estimate?income=5000000&rentPaidNgn=1500000&pensionNgn=400000`);
+    assert.equal(ok.status, 200);
+    const j = await ok.json();
+    assert.equal(j.annualTaxNgn, 564_000);
+    assert.equal(Number(j.ratePct.toFixed(2)), 11.28);
+    assert.match(j.html, /Chargeable income/);
+    assert.equal((await fetch(`${base}/api/estimate?income=abc`)).status, 400);
+    assert.equal((await fetch(`${base}/api/estimate?income=5000000&pensionNgn=-1`)).status, 400);
+    assert.equal((await fetch(`${base}/static/deductions.js`)).status, 200);
+  });
+
+  it("saving deductions returns to the Deductions page with a confirmation", async () => {
+    fresh(300, 5, auth());
+    const mine = await makePot(owner.address, "Mine");
+    const cookie = await signIn();
+    const res = await fetch(`${base}/dashboard/pots/${mine.id}`, { method: "POST", redirect: "manual", headers: { cookie, origin: base, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ income: "5000000", pensionNgn: "400000" }).toString() });
+    assert.equal(res.headers.get("location"), `/dashboard/deductions?pot=${mine.id}&saved=1`);
+    const page = await (await fetch(`${base}${res.headers.get("location")}`, { headers: { cookie } })).text();
+    assert.match(page, /data-toast="Saved\./);
+  });
+
   it("is off without SESSION_SECRET: the page says so and the API refuses", async () => {
     assert.match(await (await fetch(`${base}/signin`)).text(), /isn't switched on/);
     const r = await fetch(`${base}/auth/challenge`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });

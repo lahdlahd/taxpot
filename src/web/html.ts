@@ -10,6 +10,7 @@ import type { Conversion, Sweep } from "../store.js";
 import { usd, type PotRecords } from "./records.js";
 import type { TrackState } from "../plan.js";
 import { SUGGESTED, type Answer } from "../ask.js";
+import { calculatorApp, connectPage, newPotAppPage } from "./app.js";
 import {
   addr, addrBox, badge, callout, cngn, dollars, dollars2, emptyState, esc, icon, naira, progress, proof, publicPage, shell, siteFooter, stat, topbar, when, day,
   type Tone,
@@ -236,16 +237,13 @@ ${siteFooter()}`;
 
 // ---------- create a pot ----------
 
-export function newPotPage(values: FormValues = {}, error?: string): string {
+/** The create-a-pot form (rendered inside the app at /new and /dashboard/new). */
+export function potFormFields(values: FormValues = {}, error?: string): string {
   const bands = BANDS_2026.map((b, i) => {
     const from = BANDS_2026.slice(0, i).reduce((s, x) => s + x.width, 0);
     return `${(b.rate * 100).toFixed(0)}% ${b.width === Infinity ? `above ${naira(from)}` : `on ${naira(from)}–${naira(from + b.width)}`}`;
   }).join(" · ");
-  return publicPage(
-    "Create a pot · TaxPot",
-    `<div class="page-h"><div><p class="eyebrow">Create a pot</p><h1>Set up your TaxPot</h1><p>Three short steps. You'll get a deposit address to share with clients; every payment to it saves your tax automatically.</p></div></div>
-<div class="split-main">
-<form class="card" method="post" action="/pots" novalidate>
+  return `<form class="card" method="post" action="/pots" novalidate>
 ${error ? `<div style="margin-bottom:16px">${callout("error", `<p>${esc(error)}</p>`)}</div>` : ""}
 <div class="form-step-h" style="margin-top:0"><span class="stepnum">1</span><div><h3>About this income</h3><p>Your projected yearly income sets your tax rate.</p></div></div>
 <div class="field"><label for="label">Pot name<span class="hint">Shown on your records, e.g. your name or the work</span></label>
@@ -265,14 +263,11 @@ ${deductionInputs(values)}
 
 <div class="form-actions"><button class="btn btn-primary" type="submit">${icon("check", 18)} Create my pot</button><a class="btn btn-ghost" href="/calculator">${icon("calculator", 18)} Work out my tax first</a></div>
 <p class="small muted" style="margin:16px 0 0">2026 bands: ${esc(bands)}.</p>
-</form>
-<aside class="stack sticky">
-<div class="card"><h3 style="margin-bottom:12px">What happens next</h3>
-<ol style="margin:0;padding-left:20px;color:var(--muted)"><li style="margin-bottom:8px">You get a <b style="color:var(--ink)">deposit address</b> and a records page.</li><li style="margin-bottom:8px">Share the address, or send clients invoice links from the app.</li><li>Each USD₮ payment is split within about a minute: <span class="gold-t" style="font-weight:600">tax to your tax pot in naira</span>, <span class="green-t" style="font-weight:600">the rest to your main wallet</span>.</li></ol></div>
-${NOTICES}
-</aside>
-</div>`,
-  );
+</form>`;
+}
+
+export function newPotPage(values: FormValues = {}, error?: string, address: string | null = null): string {
+  return newPotAppPage(address, values, error);
 }
 
 /** Kept for callers of the old name: the setup form now lives at /new. */
@@ -345,7 +340,7 @@ export const promisedRatePct = (income: number) => effectiveRate(income) * 100;
 
 // ---------- calculator ----------
 
-export function calculatorPage(values: FormValues, result: TaxEstimate | null, error?: string): string {
+export function calculatorPage(values: FormValues, result: TaxEstimate | null, error?: string, address: string | null = null): string {
   const startQuery = new URLSearchParams();
   if (values.income) startQuery.set("income", values.income);
   for (const f of DEDUCTION_FIELDS) if (values[f.key]) startQuery.set(f.key, values[f.key]!);
@@ -362,9 +357,7 @@ export function calculatorPage(values: FormValues, result: TaxEstimate | null, e
 <a class="btn btn-primary" href="/new?${esc(startQuery.toString())}">Start your TaxPot ${icon("arrowRight", 18)}</a></section>
 <section class="card">${estimateTables(result)}</section>`
     : `<section class="card">${emptyState("calculator", "Your tax will show here", "Enter your yearly income, and any deductions, then tap <b>Work out my tax</b>.")}</section>`;
-  return publicPage(
-    "Nigeria 2026 income tax calculator · TaxPot",
-    `<div class="page-h"><div><p class="eyebrow">Free tax calculator</p><h1>How much tax will you pay in 2026?</h1><p>For the Nigeria Tax Act 2025: enter your yearly income and any deductions, and see your tax band by band. No sign-up, no wallet.</p></div></div>
+  const body = `<div class="page-h"><div><p class="eyebrow">Free tax calculator</p><h1>How much tax will you pay in 2026?</h1><p>For the Nigeria Tax Act 2025: enter your yearly income and any deductions, and see your tax band by band. No sign-up, no wallet.</p></div></div>
 <div class="split-main">
 <form class="card" method="get" action="/calculator">
 ${error ? `<div style="margin-bottom:16px">${callout("error", `<p>${esc(error)}</p>`)}</div>` : ""}
@@ -376,99 +369,15 @@ ${deductionInputs(values)}</div>
 </form>
 <div class="stack">${resultHtml}</div>
 </div>
-<div style="margin-top:24px">${callout("info", `<p><b>Estimates only, not tax advice.</b> Bands and deductions follow the Nigeria Tax Act 2025 (effective 1 January 2026): 0% on the first ₦800,000 of chargeable income, then 15%, 18%, 21%, 23% and 25%. Rent relief is 20% of rent paid, up to ₦500,000. Work expenses count only for non-salary income and must be wholly for earning it. Keep documents for every deduction.</p>`)}</div>`,
-  );
+<div style="margin-top:24px">${callout("info", `<p><b>Estimates only, not tax advice.</b> Bands and deductions follow the Nigeria Tax Act 2025 (effective 1 January 2026): 0% on the first ₦800,000 of chargeable income, then 15%, 18%, 21%, 23% and 25%. Rent relief is 20% of rent paid, up to ₦500,000. Work expenses count only for non-salary income and must be wholly for earning it. Keep documents for every deduction.</p>`)}</div>`;
+  return address ? calculatorApp(address, body) : publicPage("Nigeria 2026 income tax calculator · TaxPot", body);
 }
 
 // ---------- sign-in ----------
 
-/** Wallet sign-in. `enabled` is false when the host has no SESSION_SECRET. */
+/** Wallet sign-in: the app's "not connected" screen. */
 export function signinPage(enabled: boolean, next = "/dashboard"): string {
-  return publicPage(
-    "Connect wallet · TaxPot",
-    `<div class="center-card">
-<section class="card" style="text-align:center;padding:40px 28px">
-<span class="empty-ic" style="background:var(--green-soft);color:var(--green-text)">${icon("wallet", 24)}</span>
-<h1 style="font-size:28px;margin:8px 0 10px">Connect your wallet</h1>
-<p class="muted" style="max-width:440px;margin:0 auto 24px">Connect the wallet you use as your <b style="color:var(--ink)">main wallet</b> to see your pots. You'll see every pot paid to it, on any phone or computer.</p>
-${
-  enabled
-    ? `<button class="btn btn-primary btn-block" id="signin" type="button" data-next="${esc(next)}">${icon("wallet", 18)} Connect wallet</button>
-<p id="signin-msg" class="muted small" style="margin:12px 0 0">Your wallet will ask you to sign a short message. It's free and sends no transaction.</p>`
-    : callout("error", `<p>Sign-in isn't switched on for this site yet.</p>`)
-}
-<p class="small" style="margin:20px 0 0"><a href="/new">New here? Create a pot first</a></p>
-</section>
-<div class="stack" style="margin-top:16px">
-${callout("info", `<p><b>On a phone?</b> Open this page in your wallet app's browser (MetaMask, Zerion and others). <b>On a computer?</b> Use a wallet extension such as MetaMask.</p>`)}
-${callout("warn", `<p><b>Your wallet may warn about this site.</b> Many wallets flag any site they haven't reviewed yet. Connecting only shares your address. The message to sign starts with this site's name, says "This is free and sends no transaction" and shows Chain ID 42220 (Celo). TaxPot never asks for your recovery phrase or for a transaction to sign in.</p>`)}
-${callout("info", `<p><b>Lost your records link?</b> Signing in with the main wallet brings back every pot paid to it.</p>`)}
-</div></div>`,
-    { scripts: enabled ? ["/static/signin.js"] : [] },
-  );
-}
-
-// ---------- dashboard (interim; replaced by the app shell in UI-2) ----------
-
-function editForm(r: PotRecords): string {
-  const values: FormValues = { income: String(r.pot.projectedIncomeNgn) };
-  for (const l of r.plan.lines) values[l.key] = String(l.enteredNgn);
-  const id = esc(r.pot.id);
-  return `<details class="more" style="margin-top:12px"><summary>${icon("receipt", 18)} Update income and deductions</summary><div class="more-b">
-<form method="post" action="/dashboard/pots/${id}">
-<div class="field"><label for="income-${id}">Projected yearly income<span class="hint">Total before deductions${r.plan.personal ? "; this agent's income stream" : ""}. Rent, pension and expenses go below.</span></label>
-<div class="input-prefix"><span>₦</span><input id="income-${id}" name="income" inputmode="numeric" required value="${esc(values.income)}"></div></div>
-<div class="field">${deductionInputs(values, `${id}-`)}</div>
-<p class="small muted" style="margin:12px 0 0">Now: ${naira(r.plan.grossNgn)} income − ${naira(r.plan.deductionsNgn)} deductions = ${naira(r.plan.chargeableNgn)} chargeable → ${naira(r.plan.annualTaxNgn)} tax, so ${r.ratePct.toFixed(1)}% of each payment. Changes apply to your next payments; TaxPot catches up gradually. Wallets can't be changed here.</p>
-<div class="form-actions"><button class="btn btn-primary" type="submit">Save changes</button></div>
-</form></div></details>`;
-}
-
-function invoicesBlock(r: PotRecords): string {
-  const id = esc(r.pot.id);
-  const rows = r.invoices
-    .map(
-      (i) => `<tr><td class="first" data-label="">${esc(i.clientName)}<span class="cell-sub">${esc(i.description)}</span></td><td class="num" data-label="Amount">${dollars(i.amountUsd)}</td><td class="num" data-label="Received">${dollars(i.receivedUsd)}</td><td data-label="Status">${invoiceBadge(i.status)}</td>
-<td data-label=""><a href="/i/${esc(i.id)}">Client link</a>${i.status === "unpaid" ? ` <form method="post" action="/dashboard/invoices/${esc(i.id)}/cancel" style="display:inline"><button class="btn btn-sm btn-danger" type="submit">Cancel</button></form>` : ""}</td></tr>`,
-    )
-    .join("");
-  return `<details class="more" style="margin-top:12px"${r.invoices.length ? " open" : ""}><summary>${icon("invoice", 18)} Invoices (${r.invoices.length})</summary><div class="more-b">
-${rows ? `<div class="table-wrap"><table class="stack"><thead><tr><th>Client and job</th><th class="num">Amount</th><th class="num">Received</th><th>Status</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : ""}
-<form method="post" action="/dashboard/pots/${id}/invoices" style="margin-top:12px"><div class="grid g2">
-<div><label for="cn-${id}">Client name</label><input id="cn-${id}" name="clientName" maxlength="60" required placeholder="Bola Studios"></div>
-<div><label for="am-${id}">Amount in USD₮</label><input id="am-${id}" name="amount" inputmode="decimal" required placeholder="150"></div>
-<div><label for="ds-${id}">Job</label><input id="ds-${id}" name="description" maxlength="140" required placeholder="Logo design, 3 concepts"></div>
-<div><label for="dd-${id}">Due date <span class="optional">Optional</span></label><input id="dd-${id}" name="dueDate" type="date"></div>
-</div><div class="form-actions"><button class="btn btn-primary" type="submit">${icon("plus", 18)} Create invoice link</button></div></form></div></details>`;
-}
-
-export function dashboardPage(address: string, pots: PotRecords[], notice?: { ok: boolean; text: string }): string {
-  const totalReceived = pots.reduce((s, r) => s + r.year.receivedUsd, 0);
-  const totalSaved = pots.reduce((s, r) => s + usd(r.pot.totals.cngnSaved), 0);
-  const cards = pots
-    .map((r) => {
-      const [label, tone] = TRACK_BADGE[r.track.state];
-      return `<section class="card" id="${esc(r.pot.id)}"><div class="card-h"><h2>${esc(r.pot.label)}</h2>${badge(label, tone)}</div>
-<p>Saves <b>${r.ratePct.toFixed(1)}%</b> of each payment · received ${dollars(r.year.receivedUsd)} · tax saved <span class="gold-t">${cngn(usd(r.pot.totals.cngnSaved))}</span>${r.plan.deductionsNgn > 0 ? ` · deductions ${naira(r.plan.deductionsNgn)}` : ""}</p>
-<p class="small muted">Deposit ${addr(r.pot.depositAddress, { qr: true, label: "deposit address" })}</p>
-<div class="chips"><a class="chip" href="/pot/${esc(r.pot.id)}">${icon("eye", 16)}&nbsp;Records</a><a class="chip" href="/pot/${esc(r.pot.id)}/ask">${icon("chat", 16)}&nbsp;Ask TaxPot</a><a class="chip" href="/dashboard/report.pdf?pot=${esc(r.pot.id)}">${icon("download", 16)}&nbsp;2026 report: PDF</a><a class="chip" href="/dashboard/report.csv?pot=${esc(r.pot.id)}">CSV</a></div>
-${invoicesBlock(r)}
-${editForm(r)}
-</section>`;
-    })
-    .join("");
-  return publicPage(
-    "My pots · TaxPot",
-    `<div class="page-h"><div><h1>My pots</h1><p>Signed in as ${addr(address, { label: "your wallet" })} <span class="mono small" style="display:none">${esc(address)}</span></p></div>
-<div style="display:flex;gap:8px"><a class="btn btn-primary" href="/new?main=${esc(address)}">${icon("plus", 18)} Create a pot</a><form method="post" action="/auth/signout"><button class="btn btn-secondary" type="submit">${icon("logout", 18)} Sign out</button></form></div></div>
-${notice ? `<div style="margin-bottom:16px">${callout(notice.ok ? "ok" : "error", `<p>${esc(notice.text)}</p>`)}</div>` : ""}
-${
-  pots.length
-    ? `<div class="grid g3" style="margin-bottom:16px">${stat("Pots", String(pots.length), { ic: "layers" })}${stat("Received", dollars(totalReceived), { ic: "banknote" })}${stat("Tax saved", cngn(totalSaved), { ic: "coins", tone: "gold" })}</div>
-<p style="margin:0 0 16px"><b>Year-end tax report, all pots:</b> <a href="/dashboard/report.pdf?pot=all">PDF</a> · <a href="/dashboard/report.csv?pot=all">CSV</a></p><div class="stack">${cards}</div>`
-    : `<div class="card">${emptyState("coins", "No pots pay this wallet yet", "Create a pot with this wallet as the main wallet, and it shows up here.", `<a class="btn btn-primary" href="/new?main=${esc(address)}">${icon("plus", 18)} Create a pot</a>`)}</div>`
-}`,
-  );
+  return connectPage(enabled, next);
 }
 
 // ---------- invoice (client's page) ----------
