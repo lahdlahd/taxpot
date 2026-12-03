@@ -52,7 +52,7 @@ if (!auth) log("SESSION_SECRET not set: wallet sign-in is off (records links sti
 const ai =
   process.env.AI_ENABLED === "yes"
     ? {
-        ask: buyChat(agentPrivateKey(), process.env.BUY_CHAT_URL ?? "https://gateway.usebuy.ai/cencori/v1/chat/completions", process.env.BUY_CHAT_MODEL ?? "maximo-atlas-1.3"),
+        ask: buyChat(agentPrivateKey(), process.env.BUY_CHAT_URL ?? "https://gateway.usebuy.ai/cencori/v1/chat/completions", process.env.BUY_CHAT_MODEL ?? "maximo-atlas-1.5"),
         budget: new AiBudget(),
       }
     : null;

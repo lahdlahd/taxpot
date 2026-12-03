@@ -51,7 +51,7 @@ export function buyChat(agentKey: Hex, url: string, model: string, fetchImpl: ty
       body: JSON.stringify({ model, max_tokens: 1024, temperature: 0.2, messages: [{ role: "system", content: system }, { role: "user", content: user }] }),
     });
     const raw = await res.text();
-    if (!res.ok) throw new Error(`AI service answered ${res.status}: ${raw.slice(0, 200)}`);
+    if (!res.ok) throw new Error(`AI service answered ${res.status}: ${raw.slice(0, 600)}`);
     let text = "";
     try {
       const j = JSON.parse(raw);

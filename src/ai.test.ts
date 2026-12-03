@@ -27,7 +27,7 @@ function fakeGateway(offers: object[], seen: { payment?: any; body?: any }) {
 
 test("pays buy's v1 offer in USD₮, not the USDC default, and returns the answer and payment", async () => {
   const seen: { payment?: any; body?: any } = {};
-  const ask = buyChat(generatePrivateKey(), "https://gateway.usebuy.ai/cencori/v1/chat/completions", "maximo-atlas-1.3", fakeGateway([offer(USDC, "USDC"), offer(USDT, "Tether USD"), offer(USAT, "Tether America USD")], seen));
+  const ask = buyChat(generatePrivateKey(), "https://gateway.usebuy.ai/cencori/v1/chat/completions", "maximo-atlas-1.5", fakeGateway([offer(USDC, "USDC"), offer(USDT, "Tether USD"), offer(USAT, "Tether America USD")], seen));
   const reply = await ask("system", "Can I claim my rent?");
   assert.match(reply.text, /rent relief is 20%/);
   assert.equal(reply.paymentTx, "0xabc123");
@@ -35,7 +35,7 @@ test("pays buy's v1 offer in USD₮, not the USDC default, and returns the answe
   assert.equal(seen.payment.network, "celo");
   assert.equal(seen.payment.payload.authorization.value, "10000");
   assert.equal(seen.payment.payload.authorization.to.toLowerCase(), PAY_TO.toLowerCase());
-  assert.equal(seen.body.model, "maximo-atlas-1.3");
+  assert.equal(seen.body.model, "maximo-atlas-1.5");
   assert.ok([256, 1024, 4096].includes(seen.body.max_tokens), "buy's Cencori service only accepts 256, 1024 or 4096");
   assert.equal(seen.body.messages[1].content, "Can I claim my rent?");
 });
@@ -78,7 +78,7 @@ const offerV2 = (asset: string, name: string, amount = "10000") => ({ scheme: "e
 
 test("also pays a v2 gateway in USD₮ (buy has answered with both versions)", async () => {
   const seen: { payment?: any; body?: any } = {};
-  const ask = buyChat(generatePrivateKey(), "https://gateway.usebuy.ai/cencori/v1/chat/completions", "maximo-atlas-1.3", fakeGatewayV2([offerV2(USDC, "USDC"), offerV2(USDT, "Tether USD")], seen));
+  const ask = buyChat(generatePrivateKey(), "https://gateway.usebuy.ai/cencori/v1/chat/completions", "maximo-atlas-1.5", fakeGatewayV2([offerV2(USDC, "USDC"), offerV2(USDT, "Tether USD")], seen));
   const reply = await ask("s", "q");
   assert.equal(reply.text, "Answer v2.");
   assert.equal(reply.paymentTx, "0xdef456");
