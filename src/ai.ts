@@ -2,12 +2,14 @@
  * Ask TaxPot (M8, part 2): free-text questions answered by an AI model bought per call through buy
  * (Celo's agent marketplace), paid by the agent wallet over x402 in USD₮.
  *
- * - Service: Cencori chat completion via gateway.usebuy.ai, $0.01 per call, x402 v1 on Celo,
+ * - Service: Cencori chat completion via gateway.usebuy.ai, $0.01 per call, x402 on Celo (the gateway
+ *   has answered with both v1 and v2, so both are registered),
  *   offers USDC / USDT / USAT; TaxPot pays in USD₮ only (policy below), capped at 2 cents a call.
  * - Only signed-in owners can ask, by pressing a button (POST): visitors and crawlers can't spend.
  * - Limits: 10 questions per account per day, 100 per day overall (in memory; resets on restart).
  * - The model sees a short summary of the pot and the 2026 rules, never keys or wallet addresses.
  */
+import { ExactEvmScheme } from "@x402/evm/exact/client";
 import { ExactEvmSchemeV1 } from "@x402/evm/exact/v1/client";
 import { decodePaymentResponseHeader, wrapFetchWithPayment, x402Client } from "@x402/fetch";
 import { getAddress, type Hex } from "viem";
@@ -32,6 +34,7 @@ export function buyChat(agentKey: Hex, url: string, model: string, fetchImpl: ty
   const account = privateKeyToAccount(agentKey);
   const usdt = getAddress(TOKENS.USDT.address).toLowerCase();
   const client = new x402Client()
+    .register("eip155:42220", new ExactEvmScheme(account))
     .registerV1("celo", new ExactEvmSchemeV1(account))
     .registerPolicy((_v, reqs) =>
       reqs.filter((r) => {

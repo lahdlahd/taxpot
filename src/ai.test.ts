@@ -58,3 +58,38 @@ test("budget: 10 a day per account, shared daily cap, give back on failure, rese
   t += 24 * 60 * 60 * 1000;
   assert.equal(b.take("0xA"), null);
 });
+
+/** The same seller speaking x402 v2: PAYMENT-REQUIRED header, CAIP-2 network, "amount". */
+function fakeGatewayV2(offers: object[], seen: { payment?: any; body?: any }) {
+  return (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const req = new Request(input, init);
+    const header = req.headers.get("payment-signature") ?? req.headers.get("x-payment");
+    if (!header) {
+      const required = { x402Version: 2, error: "Payment required", resource: { url: "https://gateway.usebuy.ai/cencori/v1/chat/completions", description: "Chat completion", mimeType: "application/json" }, accepts: offers };
+      return new Response("{}", { status: 402, headers: { "content-type": "application/json", "payment-required": Buffer.from(JSON.stringify(required)).toString("base64") } });
+    }
+    seen.payment = JSON.parse(Buffer.from(header, "base64").toString());
+    seen.body = await req.json();
+    const settled = Buffer.from(JSON.stringify({ success: true, transaction: "0xdef456", network: "eip155:42220", payer: "0x1" })).toString("base64");
+    return new Response(JSON.stringify({ choices: [{ message: { content: "Answer v2." } }] }), { status: 200, headers: { "content-type": "application/json", "payment-response": settled } });
+  }) as typeof fetch;
+}
+const offerV2 = (asset: string, name: string, amount = "10000") => ({ scheme: "exact", network: "eip155:42220", amount, asset, payTo: PAY_TO, maxTimeoutSeconds: 60, extra: { name, version: "1" } });
+
+test("also pays a v2 gateway in USD₮ (buy has answered with both versions)", async () => {
+  const seen: { payment?: any; body?: any } = {};
+  const ask = buyChat(generatePrivateKey(), "https://gateway.usebuy.ai/cencori/v1/chat/completions", "maximo-atlas-1.3", fakeGatewayV2([offerV2(USDC, "USDC"), offerV2(USDT, "Tether USD")], seen));
+  const reply = await ask("s", "q");
+  assert.equal(reply.text, "Answer v2.");
+  assert.equal(reply.paymentTx, "0xdef456");
+  assert.equal(seen.payment.x402Version, 2);
+  assert.equal(seen.payment.accepted.asset.toLowerCase(), USDT.toLowerCase());
+  assert.equal(seen.payment.payload.authorization.value, "10000");
+});
+
+test("v2: refuses a USD₮ offer above 2 cents", async () => {
+  const seen: { payment?: any } = {};
+  const ask = buyChat(generatePrivateKey(), "https://gateway.usebuy.ai/x", "m", fakeGatewayV2([offerV2(USDT, "Tether USD", "500000")], seen));
+  await assert.rejects(ask("s", "q"));
+  assert.equal(seen.payment, undefined);
+});
