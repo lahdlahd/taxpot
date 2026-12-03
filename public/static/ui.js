@@ -29,7 +29,29 @@
     }
   }
 
+  // Skeleton while a page-loading answer comes back (Ask TaxPot).
+  function skeleton(targetId, question) {
+    var out = document.getElementById(targetId);
+    if (!out) return;
+    var q = document.createElement("div");
+    q.className = "qa-q";
+    var span = document.createElement("span");
+    span.textContent = question || "";
+    q.appendChild(span);
+    var a = document.createElement("div");
+    a.className = "qa-a";
+    a.setAttribute("aria-busy", "true");
+    a.innerHTML = '<span class="skel" style="height:14px;width:90%;margin-bottom:10px"></span><span class="skel" style="height:14px;width:75%;margin-bottom:10px"></span><span class="skel" style="height:14px;width:55%"></span>';
+    out.innerHTML = "";
+    if (question) out.appendChild(q);
+    out.appendChild(a);
+  }
+
   document.addEventListener("click", function (e) {
+    var t = e.target.closest && e.target.closest("[data-toast-click]");
+    if (t) toast(t.getAttribute("data-toast-click"));
+    var l = e.target.closest && e.target.closest("a[data-loading]");
+    if (l) skeleton(l.getAttribute("data-loading"), l.getAttribute("data-q"));
     var c = e.target.closest && e.target.closest("[data-copy]");
     if (c) {
       e.preventDefault();
@@ -74,6 +96,11 @@
 
   // Disable submit buttons while a form is posting, so nothing is sent twice.
   document.addEventListener("submit", function (e) {
+    var lt = e.target.getAttribute && e.target.getAttribute("data-loading");
+    if (lt) {
+      var qi = e.target.querySelector("input[name=q]");
+      skeleton(lt, qi ? qi.value : "");
+    }
     var b = e.target.querySelector("button[type=submit]");
     if (b && e.target.method && e.target.method.toLowerCase() === "post") {
       setTimeout(function () { b.disabled = true; b.setAttribute("aria-busy", "true"); }, 0);

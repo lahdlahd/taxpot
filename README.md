@@ -10,6 +10,13 @@ TaxPot is an agent on Celo for Nigerian freelancers paid in USD₮. Each payment
 
 Built for Celo's *Agents Open for Business* hackathon (Loops House), targeting the **Stablecoin Corridors (Textile FX)** and **Self Agent ID** tracks.
 
+## Try it (2 minutes, no wallet needed for the first two)
+
+1. **[Landing page](https://taxpot-production.up.railway.app):** what TaxPot does, in one screen.
+2. **[Tax calculator](https://taxpot-production.up.railway.app/calculator?income=5000000&rentPaidNgn=1500000&pensionNgn=400000):** the 2026 tax band by band, after rent relief and pension.
+3. **[A real records page](https://taxpot-production.up.railway.app/pot/pot_mx3nve4v3lei)** (an outside tester's pot): the on-track card, every payment split, and a Celoscan proof for each step.
+4. **[Open the app](https://taxpot-production.up.railway.app/dashboard)** and connect a Celo wallet (MetaMask or Zerion; on a phone, use the wallet app's browser). The sidebar has one page per feature: Dashboard, My pots, Payments, Invoices, Deductions, Ask TaxPot, Tax report, Tax calculator and Help.
+
 > Status: **M3 passed (28 Nov 2026).** The paid "save my tax" service is live: Self-verified agents pay 0.01 USD₮ over x402, unverified agents are turned away unpaid, and two agents from one passport share one tax band. See *Requirements → evidence*.
 >
 > Status: **M2 passed (28 Nov 2026).** TaxPot runs 24/7 at **https://taxpot-production.up.railway.app**. A pot created on the hosted setup page received 10.03 USD₮ and the hosted agent handled the whole loop with no laptop involved: 8.62862 USD₮ forwarded to the main wallet, 1.38138 USD₮ (13.8%) converted on Textile FX, and **1,992.595777 cNGN** paid into the tax-pot wallet (≈ ₦1,442.47 per $). All five transactions carry tag `celo_64f0d24acbf8` and paid gas in USD₮ (≈ 0.0092 USD₮ total). Team test, not counted as traction.
@@ -65,7 +72,7 @@ Every pot has its own deposit address. When USD₮ arrives there, the agent:
 2. sends the user's share onward in USD₮ to their main wallet;
 3. once the pot's pending tax reaches $1.20, converts it to cNGN on Textile FX and pays it into their tax-pot wallet.
 
-Every step is tagged with `celo_64f0d24acbf8` and pays gas in USD₮. Each step saves the sender's nonce first, so a restart resumes without ever paying twice. Gas for steps 2 and 3 (about 0.01 USD₮ per payment) comes from the agent's own float.
+Every step is tagged with `celo_64f0d24acbf8` and pays gas in USD₮. A step only counts as done once its transfer is proven on-chain, so a restart resumes without ever paying twice (see *Reliability*). Gas for steps 2 and 3 (about 0.01 USD₮ per payment) comes from the agent's own float.
 
 ```bash
 npm run agent:seed                     # once: deposit seed phrase into .env (back it up offline)
@@ -77,19 +84,28 @@ npm run pot:list                       # totals, pending tax and every transacti
 
 State lives in `data/taxpot.json` (gitignored; `$DATA_DIR/taxpot.json` when `DATA_DIR` is set). The engine is tested against a fake chain in `src/engine/engine.test.ts`, which covers normal flow, carry-over, no quote, and crashes after each broadcast.
 
-## Web pages and hosting (M2)
+## Web app and pages
 
-The same process serves the web pages (`src/web/`, Node's `http` module, no JavaScript in the pages):
+The same process serves the web app ([`src/web/`](src/web), Node's `http` module, server-rendered). Pages work without JavaScript; small scripts served from the site itself add copy and share buttons, toasts, the phone menu and the live rate preview (`script-src 'self'`).
+
+- **Design system** ([`src/web/ui.ts`](src/web/ui.ts)): ink, green for money to your wallet and "on track", gold for tax saved, Inter served locally, line icons, short addresses with copy and QR buttons, a "View on Celoscan" link next to every on-chain figure. Text contrast meets WCAG AA.
+- **Phones and desktop:** checked at 375, 390 and 1280 px. On phones the sidebar becomes a drawer plus a bottom bar (Home, Payments, Invoices, Ask), tables become stacked cards, and tap targets are at least 44 px.
 
 | Route | What it does |
 | --- | --- |
-| `GET /` | Setup page: name, projected yearly income, main wallet, tax-pot wallet → deposit address |
-| `GET /pot/:id` | Public records for one pot: payments, rate, cNGN saved, 2026 tax-year progress, Celoscan proof links |
+| `GET /` | Landing page: how it works, features, on-chain proof |
+| `GET /new` | Create a pot: income, main wallet vs tax-pot wallet, optional deductions → deposit address |
+| `GET /calculator` | Free 2026 tax calculator, band by band |
+| `GET /signin` | Connect wallet (Sign-In with Ethereum) |
+| `GET /dashboard` | The app: on-track card, totals, quick actions, recent payments |
+| `GET /dashboard/pots`, `/payments`, `/invoices`, `/deductions`, `/ask`, `/report`, `/help` | One page per feature (signed in; Help is public) |
+| `GET /pot/:id` | Public, read-only records for one pot, with Celoscan proof links |
+| `GET /i/:id` | The client's invoice page: amount, QR code, address, live status |
 | `POST /api/pots`, `GET /api/pots/:id` | The same as JSON, for other agents |
-| `GET /health` | Agent address, USD₮ float, last tick |
-| `GET /agent.json` | ERC-8004 registration card |
+| `GET /api/estimate` | Read-only tax estimate (powers the live preview on Deductions) |
+| `GET /health`, `GET /agent.json` | Agent status; ERC-8004 registration card |
 
-Limits: 5 new pots per IP per hour and 300 pots per host (`CREATES_PER_HOUR`, `MAX_POTS`). Both pages carry the not-tax-advice and custody notices.
+Limits: 5 new pots per IP per hour and 300 pots per host (`CREATES_PER_HOUR`, `MAX_POTS`). Pages carry the not-tax-advice and custody notices. Preview the UI locally with sample data: `npx tsx scripts/ui-preview.ts 4310`.
 
 ### Deploy on Railway
 
@@ -124,7 +140,7 @@ The host needs `X402_API_KEY` (from x402.celo.org). Without it the route answers
 
 ## Ask TaxPot (M8)
 
-Every records page and **My pots** has an **Ask TaxPot** box ([`src/ask.ts`](src/ask.ts)). It answers from the pot's own records and the 2026 rules, so its numbers always match the records page and the report:
+**Ask TaxPot** has its own page in the app, with suggested questions, and a box on every records page ([`src/ask.ts`](src/ask.ts)). It answers from the pot's own records and the 2026 rules, so its numbers always match the records page and the report:
 - "How much tax have I saved this year?" covers totals, progress against the year's estimate, and the on-track status.
 - "Why was tax taken from my last payment?" gives that payment's split, the plan's working (income − deductions → chargeable → tax → rate), any catch-up, and a Celoscan proof link.
 - "How much would I owe if the year ended today?" works out tax on income received so far, after deductions, against what's been saved.
@@ -137,13 +153,13 @@ Answers are labelled "Estimates only, not tax advice".
 ## Invoice links and the year-end report (M7)
 
 - **Invoices** ([`src/invoices.ts`](src/invoices.ts)). A signed-in owner creates an invoice on a pot: client, job, amount in USD₮ and an optional due date. It gets a long random link `/i/<id>` and **its own deposit address**, so a payment can only ever match its invoice. The client's page shows the amount, a QR code (EIP-681, so most Celo wallets fill in the amount) and the address. Payments are swept from the invoice address and split with the pot's plan and catch-up, exactly like the pot's own address. Status is unpaid, part-paid, paid or overpaid, from what actually arrived. Records and the report show the client and job next to each payment. Unpaid invoices can be cancelled.
-- **Year-end report** ([`src/report.ts`](src/report.ts)). From **My pots**, download PDF or CSV for one pot or all of them. It covers every payment (date, client, job, received, tax set aside, share, to you), every conversion to cNGN (USD₮ sold, cNGN, naira rate) and the plan (income, each deduction entered and claimed, chargeable income, estimated tax), with a Celoscan link on each line. It's labelled "Tax savings record. Not a tax filing, not tax advice." CSV cells are protected against spreadsheet formulas.
+- **Year-end report** ([`src/report.ts`](src/report.ts)). From the **Tax report** page, download PDF or CSV for one pot or all of them. It covers every payment (date, client, job, received, tax set aside, share, to you), every conversion to cNGN (USD₮ sold, cNGN, naira rate) and the plan (income, each deduction entered and claimed, chargeable income, estimated tax), with a Celoscan link on each line. It's labelled "Tax savings record. Not a tax filing, not tax advice." CSV cells are protected against spreadsheet formulas.
 
 ## Wallet sign-in and "My pots" (M6)
 
 - **Sign in with the wallet that receives your payments** (Sign-In with Ethereum, [`src/auth.ts`](src/auth.ts)). The server issues a message bound to this site and Celo, with a one-time code that expires in 5 minutes. The wallet signs it with `personal_sign`: free, no transaction. The signature is checked with the chain, so smart-contract wallets work too, and a signed HttpOnly cookie keeps the user signed in for 30 days. No passwords, no email, no outside service.
 - **The account is the wallet.** Every pot whose main wallet is the signed-in address shows under **My pots** ([`src/account.ts`](src/account.ts)), so pots made earlier with only a link are claimed automatically, on any device.
-- **Owners update income and deductions** from the dashboard. The rate and the on-track status update at once, and catch-up handles the difference. Wallets can't be changed there, so a stolen session can't redirect money.
+- **Owners update income and deductions** on the **Deductions** page, which previews the new rate as they type. The rate and the on-track status update on save, and catch-up handles the difference. Wallets can't be changed there, so a stolen session can't redirect money.
 - Records links stay public and read-only, for an accountant or judges.
 - Pages allow only TaxPot's own script (`script-src 'self'`), session POSTs check the request's origin, and cookies are `SameSite=Lax`.
 
@@ -170,6 +186,7 @@ Filled in as each item is proven on mainnet.
 | Tagged Textile FX conversion on mainnet, in a listed corridor (USD₮→cNGN), used in the product flow | Corridors | **In the product flow:** pot payment swap [0x8b30…856a](https://celoscan.io/tx/0x8b309f85d003d12a1a133df5cef96ba11c3866f2efe9533d1649411ab7b0856a), then cNGN paid to the tax pot [0x4afe…4ad1](https://celoscan.io/tx/0x4afe58854258ea5ea0dd3976bef0c8850c7f8ee0666d96063b6f99bed7604ad1). Earlier day-0 test: approval [0xe067…3a99](https://celoscan.io/tx/0xe067005a4e40eb9bab3d0633afb8597a7d4070dba13d22316d94a3658d773a99), swap [0x271d…bcf6](https://celoscan.io/tx/0x271d712b8793d3b35bb51917d07ada56f1cec202003baa9e633707a08229bcf6): 2 USD₮ → 2,877.13616 cNGN, Textile status `filled`, tag `celo_64f0d24acbf8`, gas paid in USD₮ (CIP-64) |
 | Local-stablecoin payment reaches a recipient outside the team | Corridors | **First outside tester, 30 Nov** ([records](https://taxpot-production.up.railway.app/pot/pot_mx3ikmcq4xaj), ₦5m projected income): paid 10.1 USD₮ from their own wallet ([0xbfdf…19b3](https://celoscan.io/tx/0xbfdff4c3655c512471d8a98d8446808e8e9ed2a643c4010c370fed656b5619b3)) → swept ([0xeab0…8b1d](https://celoscan.io/tx/0xeab009f7d0edc80077ecee7550d186af9d10f63878414c1dc9fa869949518b1d)) → 8.68896 USD₮ forwarded to them ([0x399f…2494](https://celoscan.io/tx/0x399f583e341d2a464d30ef227e9ecd1d95bfa5b5886e317d625122c20da92494)) → Textile swap 1.39104 USD₮ → 2,011.629235 cNGN ([0xf2ac…f990](https://celoscan.io/tx/0xf2ac7d22333c1c7bb118ae3bfa6ff13cbc99e24b3d4c1aa5a7a6d4dca2f1f990)) → **cNGN paid to the tester's own tax-pot wallet** ([0x7ce1…1212](https://celoscan.io/tx/0x7ce12ef287bb1c6cf737280e25a14ed0597db4c9273ab9319af3849928b11212)). The tester's run exposed a bug (a stale RPC nonce made the cNGN payment look sent when it wasn't); fixed in `3bdb19a`, after which the agent delivered the cNGN itself. See *Reliability* below. **Second outside tester, 30 Nov, after the fix** ([records](https://taxpot-production.up.railway.app/pot/pot_mx3nve4v3lei), ₦5m): 10 USD₮ from their own wallet ([0x06ac…acfd](https://celoscan.io/tx/0x06ac59aaef750af81304d797be4de39c34682e023baba187b4b5d8812a1bacfd)) → swept ([0x3fdc…6dea](https://celoscan.io/tx/0x3fdc225dcca9193f7c790df2441669c07449084b8c4caf2daeffbb638b456dea)) → 8.60276 USD₮ forwarded ([0xfdf9…c708](https://celoscan.io/tx/0xfdf91317c152aa8e55d9c6b623c6394de4be6f53fba492ac6af33b5962c5c708)) → swap 1.37724 USD₮ → 1,992.889386 cNGN ([0x30d6…00df](https://celoscan.io/tx/0x30d61fd5d62f66b435b0101a2f1955606776269de39199b2cf529ece405000df)) → **cNGN in their tax-pot wallet** ([0xb726…ce12](https://celoscan.io/tx/0xb7267298beb0b8b014d6a51cfd414a91fdddf3d59e0157fe9a586fffff87ce12)), all in 12 blocks, all tagged |
 | ERC-8004 identity | All | Agent **#10160** on the Identity Registry `0x8004…a432`, owned by the agent wallet; registration [0x54f6…a1f9](https://celoscan.io/tx/0x54f6be41888041abdedc3f7cc4337c5bac76dee2549e7f93b654b0e7f2a7a1f9) (tagged, gas in USD₮); card [`public/agent.json`](public/agent.json) lists it under `registrations` |
+| Product features live on mainnet (M5–M8) | Corridors | **Deductions (1 Dec):** a pot with ₦1.5m rent and pension saved exactly 11.28% of a 10.98 USD₮ payment: swept ([0xac14…a491](https://celoscan.io/tx/0xac14f15c2fcf09d85456721eaaca887cd4033c5c4520a99eae8c70160874a491)), 1.238544 USD₮ swapped on Textile ([0x36c9…3fb9](https://celoscan.io/tx/0x36c9d39f9bbe2711991a811aa60794cd62bd4fac4750c29ab6a9530dde023fb9)), 1,789.097502 cNGN to the tax pot ([0x5685…50ba](https://celoscan.io/tx/0x5685a9c1989e471f4176365254a8e715020d23118eb3619eed877d32ab1650ba)). **Invoice (2 Dec):** an $11 invoice paid to its own address, swept ([0xaad0…c979](https://celoscan.io/tx/0xaad00d1ffc7dbb5a1c75c51fe54c8953bcc1d7db086e1f854a2a24ada91dc979)), forwarded ([0xd6ae…a9ca](https://celoscan.io/tx/0xd6ae5582ebbbf932521614de0f0294b0e4a317f574b016d5c2a7018469faa9ca)), swapped on Textile ([0xa492…e581](https://celoscan.io/tx/0xa49237e3486b70956bbaf3d11b96576ca375a0c8af06c90203dbdc2ca0f0e581)) and paid to the tax pot as cNGN ([0xe276…08d9](https://celoscan.io/tx/0xe276d00a5c6ea2c93599fce44ba878e322a906351f6b99726fb022c8802e08d9)); the year-end PDF matched the chain. **Wallet sign-in** tested live in Zerion. |
 | Attribution tag on every counted transaction | All | Tag `celo_64f0d24acbf8`, added by `withAttribution` in `src/lib/chain.ts`; both day-0 transactions decode to it |
 | x402 PayTo address registered on Loops House | All | PayTo is the agent wallet `0x4279…68F7`, which is the Loops House agent wallet on file (playground shows tag seen on-chain and ERC-8004 registered); agent card sets `x402Support: true` with the endpoint |
 | Agent registered with Self Agent ID on mainnet | Self | agentId **230** (second agent from the same passport: **238**): [agent-api.self.xyz/api/agent/info/42220/230](https://agent-api.self.xyz/api/agent/info/42220/230) shows `isVerified: true`, passport strength, proof fresh until 2027-11-27; owned by the agent wallet |

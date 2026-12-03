@@ -452,23 +452,23 @@ export function askAppPage(address: string, pots: PotRecords[], potId: string | 
   const r = pots.find((p) => p.pot.id === potId) ?? pots[0];
   if (!r) return appShell({ address, page: "ask", title: "Ask TaxPot" }, pageHead("Ask TaxPot", "") + noPots(address));
   const id = esc(r.pot.id);
-  const chips = SUGGESTED.map((s) => `<a class="chip" href="/dashboard/ask?pot=${id}&amp;q=${encodeURIComponent(s)}">${esc(s)}</a>`).join("");
+  const chips = SUGGESTED.map((s) => `<a class="chip" data-loading="ask-out" data-q="${esc(s)}" href="/dashboard/ask?pot=${id}&amp;q=${encodeURIComponent(s)}">${esc(s)}</a>`).join("");
   return appShell(
     { address, page: "ask", title: "Ask TaxPot" },
     `${pageHead("Ask TaxPot", "Instant answers from your own records. No AI, no cost.")}
 ${potTabs("/dashboard/ask", pots, r.pot.id, false)}
 <div class="center-card" style="max-width:820px;margin:0">
-<section class="card">
+<section class="card"><div id="ask-out">
 ${
   ans
     ? `<div class="qa-q"><span>${esc(question)}</span></div>
 <div class="qa-a answer">${ans.paragraphs.map((p) => `<p>${esc(p)}</p>`).join("")}${ans.links.length ? `<div class="chips">${ans.links.map((l) => `<a class="chip" href="${esc(l.href)}"${l.href.startsWith("http") ? ' rel="noopener"' : ""}>${esc(l.label)}</a>`).join("")}</div>` : ""}</div>
 <p class="label-est">${icon("info", 14)} Estimates only, not tax advice.</p>`
     : `<div class="qa-a"><p style="margin:0">Hi! Ask me about <b>${esc(r.pot.label)}</b>: how much you've saved, why tax was taken from a payment, what you'd owe if the year ended today, or whether a deduction counts.</p></div>`
-}
+}</div>
 <div style="border-top:1px solid var(--border);margin-top:16px;padding-top:16px">
 <p class="small muted" style="margin:0 0 8px">Suggested questions</p><div class="chips" style="margin-bottom:12px">${chips}</div>
-<form method="get" action="/dashboard/ask" style="display:flex;gap:8px;flex-wrap:wrap"><input type="hidden" name="pot" value="${id}">
+<form method="get" action="/dashboard/ask" data-loading="ask-out" style="display:flex;gap:8px;flex-wrap:wrap"><input type="hidden" name="pot" value="${id}">
 <label for="ask-q" class="skip">Your question</label><input id="ask-q" name="q" maxlength="300" required placeholder="e.g. Can I claim my rent of ₦1.2m?" style="flex:1;min-width:200px">
 <button class="btn btn-primary" type="submit">Ask</button></form></div>
 </section>
@@ -492,8 +492,8 @@ export function reportPage(address: string, pots: PotRecords[]): string {
 <dt>Tax saved</dt><dd class="gold-t"><b>${naira(r.year.savedNgn)}</b></dd>
 <dt>Payments</dt><dd>${r.payments.length}${r.invoices.length ? ` · ${r.invoices.length} invoice${r.invoices.length === 1 ? "" : "s"}` : ""}</dd></dl>
 <div class="actions" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:16px">
-<a class="btn btn-sm btn-primary" href="/dashboard/report.pdf?pot=${id}">${icon("download", 16)} Download PDF</a>
-<a class="btn btn-sm btn-secondary" href="/dashboard/report.csv?pot=${id}">${icon("download", 16)} Download CSV</a></div></section>`;
+<a class="btn btn-sm btn-primary" href="/dashboard/report.pdf?pot=${id}" data-toast-click="Preparing your PDF…">${icon("download", 16)} Download PDF</a>
+<a class="btn btn-sm btn-secondary" href="/dashboard/report.csv?pot=${id}" data-toast-click="Preparing your CSV…">${icon("download", 16)} Download CSV</a></div></section>`;
   };
   const t = totals(pots);
   return appShell(
@@ -503,7 +503,7 @@ ${
   pots.length
     ? `<section class="card" style="margin-bottom:16px"><div class="card-h"><h2>${icon("layers", 20)} All pots</h2>${badge(t.anyBehind ? "Behind" : t.anyPayments ? "On track" : "No payments yet", t.anyBehind ? "amber" : t.anyPayments ? "green" : "neutral")}</div>
 <div class="grid g4">${stat("Income received", dollars2(t.receivedUsd))}${stat("Estimated tax", naira(t.projectedTaxNgn))}${stat("Tax saved", naira(t.savedNgn), { tone: "gold" })}${stat("Pots", String(pots.length))}</div>
-<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:16px"><a class="btn btn-primary" href="/dashboard/report.pdf?pot=all">${icon("download", 18)} Download PDF</a><a class="btn btn-secondary" href="/dashboard/report.csv?pot=all">${icon("download", 18)} Download CSV</a></div></section>
+<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:16px"><a class="btn btn-primary" href="/dashboard/report.pdf?pot=all" data-toast-click="Preparing your PDF…">${icon("download", 18)} Download PDF</a><a class="btn btn-secondary" href="/dashboard/report.csv?pot=all" data-toast-click="Preparing your CSV…">${icon("download", 18)} Download CSV</a></div></section>
 <div class="grid g2" style="align-items:start">${pots.map(card).join("")}</div>
 <div style="margin-top:16px">${callout("info", `<p><b>Tax savings record, not a tax filing.</b> Keep receipts for deductions. Figures are estimates under the Nigeria Tax Act 2025.</p>`)}</div>`
     : noPots(address)

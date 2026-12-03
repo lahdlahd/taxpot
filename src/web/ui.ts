@@ -262,6 +262,10 @@ input.mono{font-family:var(--mono);font-size:15px}
 .chip{display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border:1px solid var(--border);border-radius:999px;background:var(--surface);color:var(--ink);text-decoration:none;font-size:14px;font-weight:550}
 .chip:hover{border-color:var(--green);color:var(--ink);background:var(--green-soft)}
 
+/* skeleton */
+.skel{display:block;border-radius:8px;background:linear-gradient(90deg,#ECEFED 25%,#F5F7F6 50%,#ECEFED 75%);background-size:200% 100%;animation:skel 1.2s ease-in-out infinite}
+@keyframes skel{0%{background-position:200% 0}100%{background-position:-200% 0}}
+@media (prefers-reduced-motion:reduce){.skel{animation:none}}
 /* toast */
 .toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);opacity:0;background:var(--ink);color:#fff;border-radius:999px;padding:10px 18px;font-size:14px;font-weight:600;display:flex;align-items:center;gap:8px;transition:opacity .2s,transform .2s;z-index:90;pointer-events:none}
 .toast.show{opacity:1;transform:translate(-50%,0)}.toast .ic{color:var(--green)}
