@@ -259,7 +259,7 @@ ${accountTrack(pots, t)}
 <div class="grid g4" style="margin-top:16px">
 ${stat("Received", dollars2(t.receivedUsd), { ic: "banknote", sub: "USD₮ this year" })}
 ${stat("Sent to your wallet", dollars2(t.forwardedUsd), { ic: "wallet", tone: "green", sub: "USD₮, after tax" })}
-${stat("Tax saved", naira(t.savedNgn), { ic: "coins", tone: "gold", sub: `${cngn(t.cngnSaved)} in your tax pot` })}
+${stat("Tax saved", naira(t.savedNgn), { ic: "coins", tone: "gold", sub: t.pendingUsd > 0 ? (t.cngnSaved > 0 ? `${cngn(t.cngnSaved)} in your tax pot, the rest converting soon` : "Set aside; converts to cNGN once it reaches $1.20") : `${cngn(t.cngnSaved)} in your tax pot` })}
 ${stat("Waiting to convert", dollars2(t.pendingUsd), { ic: "clock", sub: "Converted at $1.20 or more" })}
 </div>
 <h2 style="margin:32px 0 12px">Quick actions</h2>
