@@ -12,6 +12,8 @@ Built for Celo's *Agents Open for Business* hackathon (Loops House), targeting t
 
 ## Try it (2 minutes, no wallet needed for the first two)
 
+**Demo video (1:50):** [on X](https://x.com/_joelad/status/2129657384050085950). The Self Agent ID demo is at 1:15–1:29.
+
 1. **[Landing page](https://taxpot-production.up.railway.app):** what TaxPot does, in one screen.
 2. **[Tax calculator](https://taxpot-production.up.railway.app/calculator?income=5000000&rentPaidNgn=1500000&pensionNgn=400000):** the 2026 tax band by band, after rent relief and pension.
 3. **[A real records page](https://taxpot-production.up.railway.app/pot/pot_mx3nve4v3lei)** (an outside tester's pot): the on-track card, every payment split, and a Celoscan proof for each step.
@@ -193,7 +195,7 @@ Filled in as each item is proven on mainnet.
 | At least one x402 payment through Celo's facilitator | Self | Two settled 0.01 USD₮ payments to the agent wallet, each paid by a Self-verified agent: agent #230 [0x6a5a…adec](https://celoscan.io/tx/0x6a5a59bff3ef4f1f6b0c324f582e530d9d0e922a340a00431e08fade32c2adec), agent #238 [0x2a12…d797](https://celoscan.io/tx/0x2a126f02bea7be02ae38e7f870da6f9072b6d954af764f3d916a148126ddd797) (submitted by the facilitator `0x0d74…fb48`). Re-run 5 Dec for the demo video: [0x9263…88fe](https://celoscan.io/tx/0x9263bb1d3c91654eb61cf46ea8b2d9e07f2def449f137a9c7de618341fd888fe) (#230) and [0x877b…5a97](https://celoscan.io/tx/0x877b0925d2be00018d84a920268801b89fe220abbfcf95c28dc0c12f93655a97) (#238), both submitted by Celo's facilitator. |
 | Identity changes what the service does (`SelfAgentVerifier` check before serving or limiting) | Self | The paid service checks the human proof **before** asking for payment: [`src/x402/service.ts#L84`](https://github.com/lahdlahd/taxpot/blob/main/src/x402/service.ts#L84) (`SelfAgentVerifier.verify` on the raw body; unverified → 403), verifier built in [`src/x402/live.ts#L19`](https://github.com/lahdlahd/taxpot/blob/main/src/x402/live.ts#L19) (mainnet, `sybilLimit(3)`). The human's nullifier then decides the tax rate and the limits: per-person ledger and limits in [`src/people.ts`](https://github.com/lahdlahd/taxpot/blob/main/src/people.ts), enforced at [`src/x402/service.ts#L108`](https://github.com/lahdlahd/taxpot/blob/main/src/x402/service.ts#L108), applied to every split at [`src/engine/engine.ts#L93`](https://github.com/lahdlahd/taxpot/blob/main/src/engine/engine.ts#L93) |
 | Demo: verified agent served, unverified turned away, two agents from one person share one tax band | Self | Live run 28 Nov (`npm run m3:demo`): unverified agent → 403, never charged; agent #230 paid and served at 11% on ₦3m; agent #238 (same passport, `sameHuman(230, 238) = true`) paid and served, and both pots moved to **14.5% on ₦6m combined**. Records: [#230's pot](https://taxpot-production.up.railway.app/pot/pot_mx0s3xnoxq4p), [#238's pot](https://taxpot-production.up.railway.app/pot/pot_mx0s40igbs2l). Re-run on camera 5 Dec: same result (unverified refused, #230 and #238 served, 14.5% on ₦6m combined). **In the demo video at 1:15–1:29.** |
-| Public X post tagging @selfxyz and @Celo, with demo clip and repo | Self | _pending: link_ |
+| Public X post tagging @selfxyz and @Celo, with demo clip and repo | Self | [x.com/_joelad/status/2129657384050085950](https://x.com/_joelad/status/2129657384050085950) (6 Dec): what TaxPot does, the demo video (Self demo at 1:15–1:29), repo link, tags @Celo and @selfxyz |
 
 ## Addresses used (Celo mainnet, chain 42220)
 
