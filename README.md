@@ -12,7 +12,7 @@ Built for Celo's *Agents Open for Business* hackathon (Loops House), targeting t
 
 ## Try it (2 minutes, no wallet needed for the first two)
 
-**Demo video (1:50):** [on X](https://x.com/_joelad/status/2129657384050085950). The Self Agent ID demo is at 1:15–1:29.
+**Demo video (1:50):** [YouTube](https://youtu.be/j64FJHy_mXc) · [on X](https://x.com/_joelad/status/2129657384050085950). The Self Agent ID demo is at 1:15–1:29.
 
 1. **[Landing page](https://taxpot-production.up.railway.app):** what TaxPot does, in one screen.
 2. **[Tax calculator](https://taxpot-production.up.railway.app/calculator?income=5000000&rentPaidNgn=1500000&pensionNgn=400000):** the 2026 tax band by band, after rent relief and pension.
